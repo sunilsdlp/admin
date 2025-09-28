@@ -89,10 +89,11 @@ class ConversationController extends Controller
             'description' => Str::limit($request->reply??'', 500),
             'order_id' => '',
             'image' => '',
-            'type' => 'message'
+            'type' => 'message',
         ];
+
         try {
-            Helpers::send_push_notif_to_device($userFcmToken, $data);
+            Helpers::send_push_notif_to_device(fcm_token: $userFcmToken, data: $data, senderType: 'admin', name: null, profile_image: null);
         } catch (\Exception $exception) {
             //
         }

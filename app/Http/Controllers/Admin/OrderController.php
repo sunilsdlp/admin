@@ -7,6 +7,7 @@ use App\CentralLogics\Helpers;
 use App\Http\Controllers\Controller;
 use App\Model\Branch;
 use App\Model\BusinessSetting;
+use App\Model\DeliveryHistory;
 use App\Model\DeliveryMan;
 use App\Model\Order;
 use App\Model\OrderDetail;
@@ -201,9 +202,6 @@ class OrderController extends Controller
                 if (!isset($detail->variant)){
                     if ($detail['is_stock_decreased'] == 1) {
                         $product = $this->product->find($detail['product_id']);
-                        if (!isset($detail->variant)){
-                            dd('ache');
-                        }
 
                         if($product != null){
                             $type = json_decode($detail['variation'])[0]->type;
@@ -304,6 +302,22 @@ class OrderController extends Controller
 
         $order->order_status = $request->order_status;
         $order->save();
+
+        if ($request->order_status == 'out_for_delivery' && $order->delivery_man_id != null) {
+            DeliveryHistory::updateOrInsert(
+                [
+                    'order_id' => $order->id,
+                    'deliveryman_id' => $order->delivery_man_id,
+                ],
+                [
+                    'latitude' => $order?->branch?->latitude,
+                    'longitude' => $order?->branch?->longitude,
+                    'time' => now(),
+                    'location' => $order?->branch?->address,
+                    'updated_at' => now()
+                ]
+            );
+        }
 
         $message = Helpers::order_status_update_message($request->order_status);
         $languageCode = $order->is_guest == 0 ? ($order->customer ? $order->customer->language_code : 'en') : ($order->guest ? $order->guest->language_code : 'en');
@@ -649,27 +663,27 @@ class OrderController extends Controller
         return (new FastExcel($storage))->download('orders.xlsx');
     }
 
-    /**
-     * @param $order_id
-     * @param $status
-     * @return JsonResponse
-     */
-    public function verifyOfflinePayment($order_id, $status): JsonResponse
+
+    public function verifyOfflinePayment(Request $request, $order_id, $status)
     {
+
         $offlineData = OfflinePayment::where(['order_id' => $order_id])->first();
 
         if (!isset($offlineData)){
-            return response()->json(['status' => false, 'message'=> translate('offline data not found')], 200);
+            Toastr::warning(translate('offline data not found'));
+            return back();
         }
 
         $order = Order::find($order_id);
         if (!isset($order)){
-            return response()->json(['status' => false, 'message'=> translate('order not found')], 200);
+            Toastr::warning(translate('offline data not found'));
+            return back();
         }
 
         if ($status == 1){
-            if($order->order_status == 'canceled'){
-                return response()->json(['status' => false, 'message'=> translate('Canceled order can not be verified')], 200);
+            if (in_array($order->order_status, ['returned', 'delivered', 'failed', 'canceled'])) {
+                Toastr::warning(translate('you_can_not_verify_the_payment_of '. $order->order_status .' order'));
+                return back();
             }
 
             $offlineData->status = $status;
@@ -705,6 +719,7 @@ class OrderController extends Controller
 
         }elseif ($status == 2){
             $offlineData->status = $status;
+            $offlineData->denied_note = $request->denied_note;
             $offlineData->save();
 
             $customerFcmToken = null;
@@ -717,7 +732,7 @@ class OrderController extends Controller
                 try {
                     $data = [
                         'title' => translate('Order'),
-                        'description' => translate('Offline payment is not verified'),
+                        'description' => translate('Offline payment is denied'),
                         'order_id' => $order->id,
                         'image' => '',
                         'type' => 'order',
@@ -727,7 +742,9 @@ class OrderController extends Controller
                 }
             }
         }
-        return response()->json(['status' => true, 'message' => translate("offline payment verify status changed")], 200);
+
+        Toastr::success(translate('offline payment verify status changed'));
+        return back();
     }
 
     public function updateOrderDeliveryArea(Request $request, $order_id)
@@ -786,6 +803,50 @@ class OrderController extends Controller
         }
 
         Toastr::success(translate('Order delivery area updated successfully.'));
+        return back();
+    }
+
+    public function switchPaymentMethod($id)
+    {
+        $order = Order::find($id);
+
+        if (!isset($order)){
+            Toastr::warning(translate('offline data not found'));
+            return back();
+        }
+
+        $order->update(['payment_method' => 'cash_on_delivery']);
+
+        if ($order->offline_payment) {
+            $order->offline_payment->delete();
+        }
+
+        if ($order->partial_payment->isNotEmpty()) {
+            // Delete rows where `paid_with` is not 'wallet_payment'
+            $order->partial_payment()
+                ->where('paid_with', '!=', 'wallet_payment')
+                ->delete();
+        }
+
+        $customerFcmToken = $order->is_guest == 0 ? ($order->customer ? $order->customer->cm_firebase_token : null) : ($order->guest ? $order->guest->fcm_token : null);
+
+        if ($customerFcmToken != null) {
+            $data = [
+                'title' => translate('Order'),
+                'description' => translate('Payment method change to Cash On Delivery by Admin'),
+                'image' => '',
+                'order_id' => $order->id,
+                'type' => 'order'
+            ];
+
+            try {
+                Helpers::send_push_notif_to_device($customerFcmToken, $data);
+            } catch (\Exception $e) {
+                //
+            }
+        }
+
+        Toastr::success(translate('Payment method switch successfully.'));
         return back();
     }
 }

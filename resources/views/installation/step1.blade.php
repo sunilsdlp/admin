@@ -47,7 +47,7 @@
                                     alt="">
                                 <div
                                     class="d-flex align-items-center gap-2 justify-content-between flex-grow-1">
-                                    PHP Version 8.0 +
+                                    PHP Version 8.1 +
 
                                     @php($phpVersion = number_format((float)phpversion(), 2, '.', ''))
                                     @if ($phpVersion >= 8.0)

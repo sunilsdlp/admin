@@ -19,6 +19,7 @@ use App\Model\Translation;
 use App\VisitedProduct;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
@@ -271,17 +272,51 @@ class ProductController extends Controller
      * @param $id
      * @return JsonResponse
      */
-    public function getProductReviews($id): JsonResponse
+    public function getProductReviews(Request $request, $id): JsonResponse
     {
-        $reviews = $this->review->with(['customer'])->where(['product_id' => $id])->get();
+        $reviews = $this->review
+            ->with(['customer'])
+            ->where(['is_active' => 1])
+            ->where(['product_id' => $id])
+            ->latest()
+            ->paginate($request->input('limit', 10), ['*'], 'page', $request->input('offset', 1));
 
-        $storage = [];
-        foreach ($reviews as $item) {
-            $item['attachment'] = json_decode($item['attachment']);
-            $storage[] = $item;
+        foreach ($reviews as $review) {
+            $review->attachment = json_decode($review->attachment, true); // Convert JSON string to an array
         }
 
-        return response()->json($storage, 200);
+        // Total number of reviews
+        $totalReview = DB::table('reviews')
+            ->where('product_id', $id)
+            ->count();
+
+        // Average rating
+        $averageRating = DB::table('reviews')
+            ->where('product_id', $id)
+            ->avg('rating');
+        $averageRating = round($averageRating, 2);
+
+        // Count of each rating type
+        $ratingGroupCount = DB::table('reviews')
+            ->where('product_id', $id)
+            ->select('rating', DB::raw('count(rating) as total'))
+            ->groupBy('rating')
+            ->get();
+
+        $ratingInfo =  [
+            'total_review' => $totalReview,
+            'average_rating' => $averageRating,
+            'rating_group_count' => $ratingGroupCount,
+        ];
+
+        $data =  [
+            'total_size' => $reviews->total(),
+            'limit' => $request->input('limit', 10),
+            'offset' => $request->input('offset', 1),
+            'reviews' => $reviews->items(),
+        ];
+
+        return response()->json(['rating_info' => $ratingInfo, 'reviews' => $data], 200);
     }
 
     /**
@@ -321,18 +356,14 @@ class ProductController extends Controller
             $validator->errors()->add('product_id', 'There is no such product');
         }
 
-        $multipleReview = $this->review->where(['product_id' => $request->product_id, 'user_id' => $request->user()->id])->first();
+        $multipleReview = $this->review->where(['product_id' => $request->product_id, 'order_id' => $request->order_id])->first();
         $review = $multipleReview ?? $this->review;
 
         $imageArray = [];
         if (!empty($request->file('attachment'))) {
             foreach ($request->file('attachment') as $image) {
-                if ($image != null) {
-                    if (!Storage::disk('public')->exists('review')) {
-                        Storage::disk('public')->makeDirectory('review');
-                    }
-                    $imageArray[] = Storage::disk('public')->put('review', $image);
-                }
+                $imageName = Helpers::upload('review/', 'png', $image);
+                $imageArray[] = $imageName;
             }
         }
 

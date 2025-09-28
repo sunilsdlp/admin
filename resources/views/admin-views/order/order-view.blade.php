@@ -140,16 +140,33 @@
                                     <span class="text-body">{{translate('order')}} {{translate('type')}}</span>
                                     :<label class="badge badge-soft-primary ml-3">{{ translate(str_replace('_',' ',$order['order_type'])) }}</label>
                                 </h6>
+                                @if($order->payment_method == 'offline_payment' && $order->offline_payment)
+                                    <h6 class="text-capitalize">
+                                        <span class="text-body">{{ translate('Offline Payment Verify Status') }}</span>
+                                        @if($order->offline_payment->status == 0)
+                                            :<label class="badge badge-soft-warning ml-3">{{ translate('pending')}}</label>
+                                        @endif
+                                        @if($order->offline_payment->status == 1)
+                                            :<label class="badge badge-soft-success ml-3">{{ translate('approved') }}</label>
+                                        @endif
+                                        @if($order->offline_payment->status == 2)
+                                            :<label class="badge badge-soft-danger ml-3">{{ translate('denied') }}</label>
+                                        @endif
+                                    </h6>
+                                @endif
                             </div>
                         </div>
-                        @if($order['order_type'] != 'pos')
                         <div class="w-100">
-                            <h6>
-                                <strong>{{translate('order')}} {{translate('note')}}</strong>
-                                : <span class="text-body"> {{$order['order_note']}} </span>
-                            </h6>
+                            @if($order['order_type'] !== 'pos' && !empty($order['order_note']))
+                                <h6>
+                                    <strong>{{translate('order')}} {{translate('note')}}</strong>
+                                    : <span class="text-body"> {{$order['order_note']}} </span>
+                                </h6>
+                            @endif
+                            @if($order['bring_change_amount'])
+                                <h5><strong>{{ translate('Bring Change Note') }}</strong>: <span class="badge-soft-success">{{translate('Please ensure the Deliveryman has '). \App\CentralLogics\Helpers::set_symbol($order['bring_change_amount']) . translate(' in change ready for the customer')}}</span></h5>
+                            @endif
                         </div>
-                        @endif
                     </div>
 
                     <div class="card-body">
@@ -248,7 +265,6 @@
                                         </div>
                                     </dt>
                                     <dd class="col-6 col-xl-5 pr-5">
-                                            {{--{{ Helpers::set_symbol($subTotal) }}--}}
                                             {{ Helpers::set_symbol($amount) }}
                                     </dd>
                                     <dt class="col-6 text-left">
@@ -352,6 +368,23 @@
                                             {{ \App\CentralLogics\Helpers::set_symbol($due_amount) }}
                                         </dd>
                                     @endif
+
+                                    @if($order->order_change_amount()->exists())
+                                        <dt class="col-6 text-left">
+                                            <div class="d-flex  max-w-150px ml-auto">
+                                                <span>{{ translate('Paid Amount') }}</span><span>:</span>
+                                            </div>
+                                        </dt>
+                                        <dd class="col-6 col-xl-5 pr-5">{{ Helpers::set_symbol($order->order_change_amount?->paid_amount) }}</dd>
+
+                                        @php($changeOrDueAmount = $order->order_change_amount?->paid_amount - $order->order_change_amount?->order_amount)
+                                        <dt class="col-6 text-left">
+                                            <div class="d-flex max-w-150px ml-auto">
+                                                <span>{{$changeOrDueAmount < 0 ? translate('Due Amount') : translate('Change Amount') }}</span><span>:</span>
+                                            </div>
+                                        </dt>
+                                        <dd class="col-6 col-xl-5 pr-5">{{ Helpers::set_symbol($changeOrDueAmount) }}</dd>
+                                    @endif
                                 </dl>
                             </div>
                         </div>
@@ -364,28 +397,107 @@
                 @if($order['order_type'] != 'pos')
                 <div class="card">
                     <div class="card-header border-0 pb-0 justify-content-center">
-                        <h4 class="card-title">{{translate('Order Setup')}}</h4>
+                        <h3 class="card-title">{{translate('Order Setup')}}</h3>
                     </div>
 
-                    @if(isset($order->offline_payment))
-                        <div class="card mt-3">
-                            <div class="card-body text-center">
-                                @if($order->offline_payment?->status == 1)
-                                    <h4 class="">{{ translate('Payment_verified') }}</h4>
-                                @else
-                                    <h4 class="">{{ translate('Payment_verification') }}</h4>
-                                    <p class="text-danger">{{ translate('please verify the payment before confirm order') }}</p>
-                                    <div class="mt-3">
-                                        <button class="btn btn--primary" type="button" id="verifyPaymentButton" data-id="{{ $order['id'] }}"
-                                                data-target="#payment_verify_modal" data-toggle="modal">{{ translate('Verify_Payment') }}</button>
-                                    </div>
-                                @endif
+                    @if ($order->offline_payment && $order->payment_method == 'offline_payment' && $order?->offline_payment?->status != 1)
+                        <div class="border border-danger-light bg-soft-danger rounded py-3 px-3 text-dark my-2">
+                            @if($order?->offline_payment?->status == 0)
+                                <span>
+                                <span class="text-danger fw-semibold"> # {{ translate('Note: ') }} </span>
+                                {{ translate('Please Check and Verify the payment information weather it is correct or not before confirm the booking. ') }}
+                            </span>
+                            @endif
+                            @if($order?->offline_payment?->status == 2)
+                                <span>
+                                    <span class="text-danger fw-semibold"> # {{ translate('Denied Note: ') }} </span>
+                                    {{ $order?->offline_payment?->denied_note }}
+                                </span>
+                            @endif
+                        </div>
+                    @endif
 
+                    @if($order->payment_method == 'offline_payment')
+                        <div class="card text-center">
+                            <div class="card-header justify-content-center">
+                                <h5 class="font-weight-bold">{{ translate('Verification of Offline Payment') }}</h5>
+                            </div>
+                            <div class="card-body">
+                                @if($order->offline_payment)
+                                    <div class="d-flex gap-1 flex-column">
+                                        @php($offlinePaymentNote = '')
+                                        @php($paymentInfo = is_string($order?->offline_payment?->payment_info) ? json_decode($order->offline_payment->payment_info, true) : $order?->offline_payment?->payment_info)
+
+                                        @foreach ($paymentInfo ?? [] as $key => $item)
+                                            @if ($key !== 'payment_note')
+                                                <div class="mb-2 text-left">
+                                                    @if($key == 'payment_name')
+                                                        <strong>{{ translate($key) }}:</strong>
+                                                    @endif
+
+                                                    @if(is_array($item))
+                                                        <div class="ps-3 mb-0 text-left">
+                                                            @foreach ($item as $subKey => $subItem)
+                                                                @if (is_array($subItem))
+                                                                    @foreach ($subItem as $deepKey => $deepVal)
+                                                                        <span><strong>{{ translate($deepKey) }}:</strong> {{ translate($deepVal) }}</span><br>
+                                                                    @endforeach
+                                                                @else
+                                                                    <span><strong>{{ translate($subKey) }}:</strong> {{ translate($subItem) }}</span><br>
+                                                                @endif
+                                                            @endforeach
+                                                        </div>
+                                                    @else
+                                                        <span> {{ translate($item) }}</span>
+                                                    @endif
+                                                </div>
+                                            @endif
+
+                                            <?php
+                                                if ($key == 'payment_note') {
+                                                    $offlinePaymentNote = is_array($item) ? json_encode($item) : $item;
+                                                }
+                                            ?>
+                                        @endforeach
+                                    </div>
+                                    @if($offlinePaymentNote != '')
+                                        <div class="badge-warning px-3 py-3 rounded title-color mt-3">
+                                            <span>
+                                                <span class="fw-semibold"> # {{ translate('Payment Note') }}:  </span>
+                                                    {{ $offlinePaymentNote }}
+                                            </span>
+                                        </div>
+                                    @endif
+
+                                    @if($order->offline_payment?->status == 0)
+                                        <div class="d-flex flex-wrap justify-content-center gap-3 mt-4">
+                                            <button class="btn badge-danger bg-opacity-danger-10 text-danger flex-grow-1" data-toggle="modal"
+                                                    data-target="#deniedModal-{{$order->id}}">{{ translate('deny') }}</button>
+                                            <a class="btn badge-info flex-grow-1 text-info bg-opacity-info-10" href="{{route('admin.orders.verify-offline-payment', ['order_id' => $order->id, 'status' => 1])}}">{{ translate('approve') }}</a>
+                                        </div>
+                                    @elseif($order->offline_payment?->status == 2)
+                                        @if($order['order_status'] != 'canceled' && $order['order_status'] != 'failed' && $order['order_status'] != 'return' && $order['order_status'] != 'delivered')
+                                            <div class="d-flex flex-column gap-2 mt-4">
+                                                <a class="btn btn--primary w-100" href="{{ route('admin.orders.switch-payment',['id'=>$order['id']]) }}">{{ translate('Switch to Cash On Delivery') }}</a>
+                                                <a class="btn btn-danger w-100 bg-opacity-danger-10 text-danger" href="{{ route('admin.orders.status',['id'=>$order['id'],'order_status'=>'canceled']) }}">{{ translate('Cancel Order') }}</a>
+                                            </div>
+                                        @endif
+                                    @endif
+                                @else
+                                    <img src="{{ asset('public/assets/admin/img/offline-payment.png') }}" alt="Payment Icon" class="mb-3">
+                                    <p class="">{{ translate('Customer did not submit any payment information yet') }}</p>
+                                    @if($order['order_status'] != 'canceled' && $order['order_status'] != 'failed' && $order['order_status'] != 'return' && $order['order_status'] != 'delivered')
+                                        <div class="d-flex flex-column gap-2 mt-4">
+                                            <a class="btn btn--primary w-100" href="{{ route('admin.orders.switch-payment',['id'=>$order['id']]) }}">{{ translate('Switch to Cash On Delivery') }}</a>
+                                            <a class="btn btn-danger w-100 bg-opacity-danger-10 text-danger" href="{{ route('admin.orders.status',['id'=>$order['id'],'order_status'=>'canceled']) }}">{{ translate('Cancel Order') }}</a>
+                                        </div>
+                                    @endif
+                                @endif
                             </div>
                         </div>
                     @endif
 
-                    <div class="card-body">
+                    <div class="card-body ">
                         @if($order['order_type'] != 'pos')
                         <div class="hs-unfold w-100">
                             <span class="d-block form-label font-bold mb-2">{{translate('Change Order Status')}}:</span>
@@ -601,32 +713,6 @@
                     </div>
                 </div>
 
-                @endif
-                @if($order->offline_payment)
-                    @php($payment = json_decode($order->offline_payment?->payment_info, true))
-
-                    <div class="card mt-2">
-                        <div class="card-body">
-                            <h5 class="form-label mb-3">
-                                <span class="card-header-icon"><i class="tio-shopping-basket"></i></span>
-                                <span>{{translate('Offline payment information')}}</span>
-                            </h5>
-                            <div class="offline-payment--information-single flex-column mt-3">
-                                <div class="d-flex">
-                                    <span class="name">{{ translate('payment_note') }}</span>
-                                    <span class="info">{{ $payment['payment_note'] }}</span>
-                                </div>
-                                @foreach($payment['method_information'] as $infos)
-                                    @foreach($infos as $infoKey => $info)
-                                        <div class="d-flex">
-                                            <span class="name">{{ $infoKey }}</span>
-                                            <span class="info">{{ $info }}</span>
-                                        </div>
-                                    @endforeach
-                                @endforeach
-                            </div>
-                        </div>
-                    </div>
                 @endif
 
                     <div class="card mt-2">
@@ -958,59 +1044,6 @@
         </div>
     </div>
 
-    @if($order->offline_payment)
-        <div class="modal fade" id="payment_verify_modal">
-            <div class="modal-dialog modal-lg offline-details">
-                <div class="modal-content">
-                    <div class="modal-header justify-content-center">
-                        <h4 class="modal-title pb-2">{{translate('Payment_Verification')}}</h4>
-                        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
-                    </div>
-                    <div class="card">
-                        <div class="modal-body mx-2">
-                            <p class="text-danger">{{translate('Please Check & Verify the payment information whether it is correct or not before confirm the order.')}}</p>
-                            <h5>{{translate('customer_Information')}}</h5>
-
-                            <div class="card-body">
-                                @if($order->is_guest == 0)
-                                    <p>{{ translate('name') }} : {{ $order->customer ? $order->customer->f_name.' '. $order->customer->l_name: ''}} </p>
-                                    <p>{{ translate('contact') }} : {{ $order->customer ? $order->customer->phone: ''}}</p>
-                                @else
-                                    <p>{{ translate('guest_customer') }} </p>
-                                @endif
-                            </div>
-
-                            <h5>{{translate('Payment_Information')}}</h5>
-                            @php($payment = json_decode($order->offline_payment?->payment_info, true))
-                            <div class="row card-body">
-                                <div class="col-md-6">
-                                    <p>{{ translate('Payment_Method') }} : {{ $payment['payment_name'] }}</p>
-                                    @foreach($payment['method_fields'] as $fields)
-                                        @foreach($fields as $fieldKey => $field)
-                                            <p>{{ $fieldKey }} : {{ $field }}</p>
-                                        @endforeach
-                                    @endforeach
-                                </div>
-                                <div class="col-md-6">
-                                    <p>{{ translate('payment_note') }} : {{ $payment['payment_note'] }}</p>
-                                    @foreach($payment['method_information'] as $infos)
-                                        @foreach($infos as $infoKey => $info)
-                                            <p>{{ $infoKey }} : {{ $info }}</p>
-                                        @endforeach
-                                    @endforeach
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="btn--container justify-content-end my-2 mx-3">
-                        <a type="reset" class="btn btn--reset verify-offline-payment" data-status="2">{{ translate('Payment_Did_Not_Received') }}</a>
-                        <a type="submit" class="btn btn--primary verify-offline-payment" data-status="1">{{ translate('Yes,_Payment_Received') }}</a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    @endif
-
     <div class="modal fade" tabindex="-1" role="dialog" aria-labelledby="editArea" id="editArea"
          aria-hidden="true">
         <div class="modal-dialog modal-md" role="document">
@@ -1058,6 +1091,35 @@
             </div>
         </div>
     </div>
+
+    <div class="modal fade" id="deniedModal-{{$order->id}}" tabindex="-1" aria-labelledby="exampleModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-body pt-5 p-md-5">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+                    <div class="d-flex justify-content-center mb-4">
+                        <img width="75" height="75" src="{{asset('public/assets/admin/svg/components/info.svg')}}" class="rounded-circle" alt="">
+                    </div>
+
+                    <h3 class="text-start mb-1 fw-medium text-center">{{translate('Are you sure you want to deny?')}}</h3>
+                    <p class="text-start fs-12 fw-medium text-muted text-center">{{translate('Please insert the deny note for this payment request')}}</p>
+                    <form method="GET" action="{{route('admin.orders.verify-offline-payment',['order_id' => $order->id, 'status' => 2])}}">
+                        <div>
+                            <label for="add-your-note" class="d-block mb-2 fz-12px title-clr d-flex align-items-end gap-2">{{translate('Deny Note')}} <span class="text-danger fz-12px">*</span></label>
+                            <textarea class="form-control h-69px" placeholder="{{translate('Type here your note')}}" name="denied_note" id="add-your-note" maxlength="255" required></textarea>
+                            <div class="d-flex justify-content-center mt-3 gap-3">
+                                <button type="button" class="btn btn--reset min-w-120px px-2" data-dismiss="modal" aria-label="Close">{{translate('Cancel')}}</button>
+                                <button type="submit" class="btn btn-primary min-w-120px">{{translate('Submit')}}</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
 @endsection
 
 @push('script_2')

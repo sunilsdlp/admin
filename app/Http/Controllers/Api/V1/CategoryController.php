@@ -22,9 +22,7 @@ class CategoryController extends Controller
      */
     public function getCategories(): JsonResponse
     {
-        $categories = Cache::rememberForever(CACHE_CATEGORY_TABLE, function (){
-            return $this->category->where(['position'=>0,'status'=>1])->orderBY('priority', 'ASC')->get();
-        });
+        $categories = $this->category->where(['position'=>0,'status'=>1])->orderBY('priority', 'ASC')->get();
         return response()->json($categories, 200);
     }
 

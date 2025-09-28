@@ -73,8 +73,13 @@
                             @endif
                         @endif
 
+
+
                     </div>
                 </div>
+                @if($order['bring_change_amount'])
+                    <h6><strong>{{ translate('Bring Change Note') }}</strong>: <span class="">{{translate('Please ensure the Deliveryman has '). \App\CentralLogics\Helpers::set_symbol($order['bring_change_amount']) . translate(' in change ready for the customer')}}</span></h6>
+                @endif
                 <h5 class="text-uppercase"></h5>
                 <span class="initial-38-5">---------------------------------------------------------------------------------</span>
                 <table class="table table-bordered mt-3">
@@ -160,6 +165,16 @@
 
                         <dt class="col-6 font-20px">{{ translate('Total') }}:</dt>
                         <dd class="col-6 font-20px">{{ Helpers::set_symbol($subTotal + $deliveryCharge + $updatedTotalTax - $order['coupon_discount_amount']-$order['extra_discount']+$order['weight_charge_amount']) }}</dd>
+
+                        @if($order->order_change_amount()->exists())
+                            <dt class="col-6">{{translate('Paid Amount')}}<span>:</span></dt>
+                            <dd class="col-6">{{ \App\CentralLogics\Helpers::set_symbol($order->order_change_amount?->paid_amount) }}</dd>
+
+                            @php($changeOrDueAmount = $order->order_change_amount?->paid_amount - $order->order_change_amount?->order_amount)
+                            <dt class="col-6">{{$changeOrDueAmount < 0 ? translate('Due Amount') : translate('Change Amount') }}<span>:</span></dt>
+                            <dd class="col-6">{{ \App\CentralLogics\Helpers::set_symbol($changeOrDueAmount) }}</dd>
+                        @endif
+
                     </dl>
                     <span class="initial-38-5">---------------------------------------------------------------------------------</span>
                     <h5 class="text-center pt-1">

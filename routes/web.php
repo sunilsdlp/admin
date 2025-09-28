@@ -14,6 +14,7 @@ use App\Http\Controllers\BkashPaymentController;
 use App\Http\Controllers\MercadoPagoController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\FirebaseController;
+use Illuminate\Support\Facades\Http;
 use function App\CentralLogics\translate;
 
 /*
@@ -31,6 +32,22 @@ use function App\CentralLogics\translate;
 Route::get('/', function () {
     return redirect(\route('admin.dashboard'));
 });
+
+Route::get('/image-proxy', function () {
+    $url = request('url');
+    if (!$url) {
+        abort(400, 'Missing url parameter');
+    }
+
+    $response = Http::withHeaders([
+        'User-Agent' => 'Laravel-Image-Proxy'
+    ])->get($url);
+
+    return response($response->body(), $response->status())
+        ->header('Content-Type', $response->header('Content-Type'))
+        ->header('Access-Control-Allow-Origin', '*');
+});
+
 
 Route::post('/subscribeToTopic', [FirebaseController::class, 'subscribeToTopic']);
 
@@ -82,6 +99,10 @@ if (!$is_published) {
         Route::group(['prefix' => 'razor-pay', 'as' => 'razor-pay.'], function () {
             Route::get('pay', [RazorPayController::class, 'index']);
             Route::post('payment', [RazorPayController::class, 'payment'])->name('payment')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+            Route::post('callback', [RazorPayController::class, 'callback'])->name('callback')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+            Route::any('cancel', [RazorPayController::class, 'cancel'])->name('cancel')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+            Route::any('create-order', [RazorPayController::class, 'createOrder'])->name('create-order')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+            Route::any('verify-payment', [RazorPayController::class, 'verifyPayment'])->name('verify-payment')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
         });
 
         //SENANG-PAY

@@ -331,7 +331,7 @@ class DeliveryChargeSetupController extends Controller
             }
 
             foreach ($collections as $key => $collection) {
-                if (empty($collection['branch_id']) || empty($collection['area_name']) || empty($collection['delivery_charge'])) {
+                if (empty($collection['branch_id']) || empty($collection['area_name']) || !isset($collection['delivery_charge'])) {
                     return response()->json([
                         'status' => 'error',
                         'message' => translate('Please fill all required fields in row') . ' ' . ($key + 2)
@@ -353,7 +353,7 @@ class DeliveryChargeSetupController extends Controller
                 $data[] = [
                     'branch_id' => $collection['branch_id'],
                     'area_name' => $collection['area_name'],
-                    'delivery_charge' => $collection['delivery_charge'],
+                    'delivery_charge' => $collection['delivery_charge'] ,
                     'created_at' => now(),
                     'updated_at' => now()
                 ];
@@ -395,10 +395,16 @@ class DeliveryChargeSetupController extends Controller
         $status = $request->has('free_delivery_status') ? 1 : 0;
 
         $free_delivery_over_amount_status = BusinessSetting::where(['key' => 'free_delivery_over_amount_status'])->first();
-        if ($free_delivery_over_amount_status) {
-            $free_delivery_over_amount_status->value = $status;
-            $free_delivery_over_amount_status->save();
+
+        if (!$free_delivery_over_amount_status) {
+            BusinessSetting::updateOrInsert(['key' => 'free_delivery_over_amount_status'], [
+                'value' => '0'
+            ]);
+
+            $free_delivery_over_amount_status = BusinessSetting::where(['key' => 'free_delivery_over_amount_status'])->first();
         }
+        $free_delivery_over_amount_status->value = $status;
+        $free_delivery_over_amount_status->save();
 
         $free_delivery_over_amount = BusinessSetting::where(['key' => 'free_delivery_over_amount'])->first();
         if ($free_delivery_over_amount) {

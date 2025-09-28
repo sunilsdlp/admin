@@ -79,8 +79,8 @@ class ConfigController extends Controller
 
         $firebaseOTPVerification = Helpers::get_business_settings('firebase_otp_verification');
 
-        $emailVerification = (int) Helpers::get_login_settings('email_verification') ?? 0;
-        $phoneVerification = (int) Helpers::get_login_settings('phone_verification') ?? 0;
+        $emailVerification = (int) $this->loginSetup->where(['key' => 'email_verification'])?->first()->value ?? 0;
+        $phoneVerification = (int) $this->loginSetup->where(['key' => 'phone_verification'])?->first()->value ?? 0;
 
         $status = 0;
         if ($emailVerification == 1) {

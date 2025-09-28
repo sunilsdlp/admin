@@ -133,8 +133,8 @@
 			</div>
 		</div>
 
-    <div class="modal fade" id="quick-view" tabindex="-1">
-        <div class="modal-dialog">
+    <div class="modal no-scrolling fade" id="quick-view" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content" id="quick-view-modal">
 
             </div>
@@ -460,22 +460,18 @@
 
                 } else if (type == 'plus') {
 
-                    if (currentVal < input.attr('max')) {
-                        input.val(currentVal + 1).change();
-                    }
+                    var qty_initial_max_val = parseInt($('#check_max_qty').val());
 
-                    var qty_max_val = parseInt($('#check_max_qty').val());
-                    var qty_max_val = qty_max_val + 1;
-                    if (parseInt(input.val()) >= qty_max_val) {
-                        Swal.fire({
-                            icon: 'error',
-                            title: '{{translate("Cart")}}',
-                            text: '{{translate('stock limit exceeded')}}.',
-                            confirmButtonText: '{{translate("Yes")}}',
-                        });
-                        input.val(qty_max_val-1);
-                    }
+                    if (currentVal + 1 > qty_initial_max_val) {
+                        $('.stock-validation-message').html('There isn’t enough quantity on stock. only ' + qty_initial_max_val +' items are available.');
+                        showWarningPopup();
 
+                        input.val(qty_initial_max_val).change();
+                    } else {
+                        if (currentVal < input.attr('max')) {
+                            input.val(currentVal + 1).change();
+                        }
+                    }
                 }
             } else {
                 input.val(0);
@@ -488,50 +484,36 @@
 
         $('.input-number').change(function () {
 
-            let minValue;
             minValue = parseInt($(this).attr('min'));
-            let maxValue;
             maxValue = parseInt($(this).attr('max'));
-            let valueCurrent;
             valueCurrent = parseInt($(this).val());
 
-            var input_qty_max_val = parseInt($('#check_max_qty').val());
-            var input_qty_max_val = input_qty_max_val + 1;
+            var input_initial_max_val = parseInt($('#check_max_qty').val());
+            var input_qty_max_val = input_initial_max_val + 1;
 
             var name = $(this).attr('name');
+
             if (valueCurrent >= minValue) {
-                $(".btn-number[data-type='minus'][data-field='" + name + "']").removeAttr('disabled')
+                $(".btn-number[data-type='minus'][data-field='" + name + "']").removeAttr('disabled');
             } else {
-                Swal.fire({
-                    icon: 'error',
-                    title: '{{translate("Cart")}}',
-                    text: '{{translate('Sorry, the minimum value was reached')}}',
-                    confirmButtonText: '{{translate("Yes")}}',
-                });
+                $('.stock-validation-message').html('Sorry, the minimum value was reached');
+                showWarningPopup();
                 $(this).val($(this).data('oldValue'));
             }
 
             if(valueCurrent >= input_qty_max_val){
-                console.log(input_qty_max_val);
-                Swal.fire({
-                    icon: 'error',
-                    title: '{{translate("Cart")}}',
-                    text: '{{translate('the maximum value was reached')}}',
-                    confirmButtonText: '{{translate("Yes")}}',
-                });
+                $('.stock-validation-message').html('There isn’t enough quantity on stock. only ' + input_initial_max_val +' items are available.');
+                showWarningPopup();
                 $(this).val(input_qty_max_val-1)
             } else if (valueCurrent <= maxValue) {
                 $(".btn-number[data-type='plus'][data-field='" + name + "']").removeAttr('disabled')
             } else {
-                Swal.fire({
-                    icon: 'error',
-                    title: '{{translate("Cart")}}',
-                    text: '{{translate('Sorry, stock limit exceeded')}}.',
-                    confirmButtonText: '{{translate("Yes")}}',
-                });
+                $('.stock-validation-message').html('There isn’t enough quantity on stock. only ' + input_initial_max_val +' items are available.');
+                showWarningPopup();
                 $(this).val(1)
             }
         });
+
         $(".input-number").keydown(function (e) {
             if ($.inArray(e.keyCode, [46, 8, 9, 27, 13, 190]) !== -1 ||
                 (e.keyCode == 65 && e.ctrlKey === true) ||
@@ -545,20 +527,51 @@
         });
     }
 
-    function getVariantPrice() {
-        if ($('#add-to-cart-form input[name=quantity]').val() > 0 && checkAddToCartValidity()) {
-            $.ajaxSetup({
-                headers: {
-                    'X-CSRF-TOKEN': $('meta[name="_token"]').attr('content')
-                }
+    function showWarningPopup() {
+        var popup = $('.warning_popup');
+        popup.removeClass('d-none').fadeIn(300);
+
+        setTimeout(function() {
+            popup.fadeOut(300, function() {
+                popup.addClass('d-none');
             });
+        }, 5000);
+    }
+
+    // Manual close (× button)
+    $(document).on('click', '.close_warning_popup', function() {
+        var popup = $(this).closest('.warning_popup');
+        popup.fadeOut(300, function() {
+            popup.addClass('d-none');
+        });
+    });
+
+    function getVariantPrice() {
+        let quantity = $('#quantity').val();
+
+        if (quantity > 0 && checkAddToCartValidity()) {
+
+            let formData = {
+                _token: $('meta[name="csrf-token"]').attr('content'), // CSRF token
+                id: $('input[name="id"]').val(),
+                quantity: quantity
+            };
+
+            $('[type=radio]:checked').each(function () {
+                formData[$(this).attr('name')] = $(this).val();
+            });
+
             $.ajax({
                 type: "POST",
                 url: '{{ route('branch.pos.variant_price') }}',
-                data: $('#add-to-cart-form').serializeArray(),
+                data: formData,
                 success: function (data) {
                     $('#add-to-cart-form #chosen_price_div').removeClass('d-none');
                     $('#add-to-cart-form #chosen_price_div #chosen_price').html(data.price);
+                    $('#check_max_qty').val(data.stock);
+                    $('.warning_popup_wrapper .warning_popup .product-stock-count').html(data.stock);
+                    $('#current-stock-count').html(data.stock);
+                    $('.product-quantity #quantity').attr('max', data.stock)
                 }
             });
         }
@@ -566,14 +579,23 @@
 
     function addToCart(form_id = 'add-to-cart-form') {
         if (checkAddToCartValidity()) {
-            $.ajaxSetup({
-                headers: {
-                    'X-CSRF-TOKEN': $('meta[name="_token"]').attr('content')
-                }
+
+            let quantity = $('#quantity').val();
+
+            let formData = {
+                _token: $('meta[name="csrf-token"]').attr('content'), // CSRF token
+                id: $('input[name="id"]').val(),
+                quantity: quantity
+            };
+
+            $('[type=radio]:checked').each(function () {
+                formData[$(this).attr('name')] = $(this).val();
             });
-            $.post({
+
+            $.ajax({
+                type: "POST",
                 url: '{{ route('branch.pos.add-to-cart') }}',
-                data: $('#' + form_id).serializeArray(),
+                data: formData,
                 beforeSend: function () {
                     $('#loading').show();
                 },
@@ -677,28 +699,53 @@
 
         var key = element.data('key');
         var product_id = element.attr("id");
-        if (valueCurrent >= minValue && valueCurrent <= maxValue) {
-            $.post('{{ route('branch.pos.updateQuantity') }}', {_token: '{{ csrf_token() }}', key: key, quantity:valueCurrent}, function (data) {
+
+        if (!isNaN(valueCurrent)) {
+            if (valueCurrent >= minValue && valueCurrent <= maxValue) {
+                $.post('{{
+                route('branch.pos.updateQuantity') }}',
+                    {_token: '{{ csrf_token() }}',
+                        key: key, quantity:valueCurrent
+                    },
+                    function (data) {
+                        updateCart();
+                    });
+            } else if(valueCurrent >= maxValue) {
+                $.post('{{
+                route('branch.pos.updateQuantity') }}',
+                    {_token: '{{ csrf_token() }}',
+                        key: key, quantity:maxValue
+                    },
+                    function (data) {
+                        updateCart();
+                    });
+
+                Swal.fire({
+                    icon: 'error',
+                    title: '{{translate("Cart")}}',
+                    text: 'There is not enough quantity on stock. Only ' + maxValue + ' items are available.' ,
+                    confirmButtonText: '{{translate("Yes")}}',
+                });
+            } else {
+                Swal.fire({
+                    icon: 'error',
+                    title: '{{translate("Cart")}}',
+                    text: '{{translate('Sorry, the minimum value was reached')}}',
+                    confirmButtonText: '{{translate("Yes")}}',
+                });
                 updateCart();
-            });
-        } else if(valueCurrent >= maxValue) {
+            }
+        }else {
+
             Swal.fire({
                 icon: 'error',
                 title: '{{translate("Cart")}}',
-                text: '{{translate('Product out of stock!!!')}}',
+                text: '{{translate('Kindly provide valid quantity')}}',
                 confirmButtonText: '{{translate("Yes")}}',
             });
-            element.val(element.data('oldValue'));
             updateCart();
-        } else {
-            Swal.fire({
-                icon: 'error',
-                title: '{{translate("Cart")}}',
-                text: '{{translate('Sorry, the minimum value was reached')}}',
-                confirmButtonText: '{{translate("Yes")}}',
-            });
-            element.val(element.data('oldValue'));
         }
+
 
         if(e.type == 'keydown')
         {
@@ -839,6 +886,26 @@
             }
         });
     }
+
+    // Update paid-by radio button handler
+    $('.paid-by').change(function() {
+        var selectedPaymentOption = $(this).val();
+
+        // Get total order amount from the displayed value
+        var totalOrderAmount = $('.hidden-paid-amount').val();
+
+        // Toggle readonly attribute for paid amount input
+        if (selectedPaymentOption == 'card') {
+            $('#paid-amount').attr('readonly', true);
+            $('#paid-amount').addClass('bg-F5F5F5');
+            // Reset paid amount to order amount
+            $('#paid-amount').val(totalOrderAmount);
+            calculateAmountDifference();
+        } else {
+            $('#paid-amount').removeAttr('readonly');
+            $('#paid-amount').removeClass('bg-F5F5F5');
+        }
+    });
 
     $('#order_place').submit(function(eventObj) {
         if($('#customer').val())

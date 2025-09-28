@@ -130,7 +130,7 @@
                                     <?php
                                         $paymentInfo = json_decode($order->offline_payment?->payment_info, true);
                                     ?>
-                                    {{ $paymentInfo['payment_name'] }}
+                                    {{ $paymentInfo['payment_name'] ?? null }}
                                 </td>
                                 <td class="text-capitalize">
                                     @if($order->offline_payment?->status == 0)
@@ -144,12 +144,15 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <div class="btn--container justify-content-center">
-                                        <button class="btn btn--primary offline_details" type="button" id="offline_details"
-                                                data-id="{{ $order['id'] }}"
-                                                data-target="" data-toggle="modal">
+                                    <div class="justify-content-center gap-2 d-flex">
+                                        <button class="btn px-3 btn--primary offline_details" type="button" id="offline_details"
+                                                data-id="{{ $order['id'] }}" data-target="" data-toggle="modal">
                                             {{ translate('Verify_Payment') }}
                                         </button>
+                                        @if($order->offline_payment?->status != 2)
+                                            <button class="btn badge-danger deny-payment-btn" data-order-id="{{ $order->id }}" data-status="2">{{ translate('deny') }}</button>
+                                        @endif
+                                        <a class="btn badge-info flex-grow-1" href="{{route('admin.orders.verify-offline-payment', ['order_id' => $order->id, 'status' => 1])}}">{{ translate('approve') }}</a>
                                     </div>
                                 </td>
                             </tr>
@@ -178,6 +181,34 @@
     <div class="modal fade" id="quick-view" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered coupon-details modal-lg" role="document">
             <div class="modal-content" id="quick-view-modal">
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="denyPaymentModal" tabindex="-1" aria-labelledby="exampleModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-body pt-5 p-md-5">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+                    <div class="d-flex justify-content-center mb-4">
+                        <img width="75" height="75" src="{{asset('public/assets/admin/svg/components/info.svg')}}" class="rounded-circle" alt="">
+                    </div>
+
+                    <h3 class="text-start mb-1 fw-medium text-center">{{translate('Are you sure you want to deny?')}}</h3>
+                    <p class="text-start fs-12 fw-medium text-muted text-center">{{translate('Please insert the deny note for this payment request')}}</p>
+                    <form method="GET" id="denyPaymentForm">
+                        <div>
+                            <label for="add-your-note" class="d-block mb-2 fz-12px title-clr d-flex align-items-end gap-2">{{translate('Deny Note')}} <span class="text-danger fz-12px">*</span></label>
+                            <textarea class="form-control h-69px" placeholder="{{translate('Type here your note')}}" name="denied_note" id="add-your-note" maxlength="255" required></textarea>
+                            <div class="d-flex justify-content-center mt-3 gap-3">
+                                <button type="button" class="btn btn--reset min-w-120px px-2" data-dismiss="modal" aria-label="Close">{{translate('Cancel')}}</button>
+                                <button type="submit" class="btn btn-primary min-w-120px">{{translate('Submit')}}</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
     </div>
@@ -212,29 +243,14 @@
             });
         }
 
-        function verify_offline_payment(order_id, status) {
-            $.ajax({
-                type: "GET",
-                url: '{{url('/')}}/admin/orders/verify-offline-payment/'+ order_id+ '/' + status,
-                success: function (data) {
-                    location.reload();
-                    if(data.status == true) {
-                        toastr.success(data.message, {
-                            CloseButton: true,
-                            ProgressBar: true
-                        });
-                    }else{
-                        toastr.error(data.message, {
-                            CloseButton: true,
-                            ProgressBar: true
-                        });
-                    }
+        $(document).on('click', '.deny-payment-btn', function() {
+            var orderId = $(this).data('order-id');
+            var status = $(this).data('status');
+            var url = '{{url('/')}}/admin/orders/verify-offline-payment/'+ orderId + '/' + status;
 
-                },
-                error: function () {
-                }
-            });
-        }
+            $('#denyPaymentForm').attr('action', url);
+            $('#denyPaymentModal').modal('show');
+        });
 
     </script>
 

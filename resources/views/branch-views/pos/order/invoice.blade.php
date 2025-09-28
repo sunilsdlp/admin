@@ -12,11 +12,6 @@
         <h5 class="initial-38-4 initial-38-3">
             {{ translate('Phone') }} : {{\App\Model\BusinessSetting::where(['key'=>'phone'])->first()->value}}
         </h5>
-        @if ($order->branch->gst_status)
-            <h5 class="initial-38-4 initial-38-3 fz-12px">
-                {{ translate('Gst No') }} : {{ $order->branch->gst_code }}
-            </h5>
-        @endif
     </div>
     <span class="initial-38-5">---------------------------------------------------------------------------------</span>
     <div class="row mt-3">
@@ -140,6 +135,15 @@
 
             <dt class="col-6 font-20px">{{ translate('Total') }}:</dt>
             <dd class="col-6 font-20px">{{ Helpers::set_symbol($subTotal+$deliveryCharge+$updatedTotalTax-$order['coupon_discount_amount']-$order['extra_discount']+$order['weight_charge_amount']) }}</dd>
+
+            @if($order->order_change_amount()->exists())
+                <dt class="col-6">{{translate('Paid Amount')}}:</dt>
+                <dd class="col-6">{{ Helpers::set_symbol($order->order_change_amount?->paid_amount) }}</dd>
+                @php($changeOrDueAmount = $order->order_change_amount?->paid_amount - $order->order_change_amount?->order_amount)
+
+                <dt class="col-6">{{$changeOrDueAmount < 0 ? translate('Due Amount') : translate('Change Amount') }}:</dt>
+                <dd class="col-6">{{ Helpers::set_symbol($changeOrDueAmount) }}</dd>
+            @endif
         </dl>
         <span class="initial-38-5">---------------------------------------------------------------------------------</span>
         <h5 class="text-center pt-1">

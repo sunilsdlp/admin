@@ -99,7 +99,6 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::get('orders/export', [POSController::class, 'exportOrders'])->name('orders.export');
             Route::post('customer/store', [POSController::class, 'newCustomerStore'])->name('customer.store');
             Route::post('add-delivery-address', [POSController::class, 'addDeliveryInfo'])->name('add-delivery-address');
-            Route::get('get-distance', [POSController::class, 'getDistance'])->name('get-distance');
             Route::post('order_type/store', [POSController::class, 'orderTypeStore'])->name('order_type.store');
 
         });
@@ -204,8 +203,9 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::get('branch-filter/{branch_id}', [OrderController::class, 'branchFilter'])->name('branch-filter');
             Route::post('search', [OrderController::class, 'search'])->name('search');
             Route::get('export/{status}', [OrderController::class, 'exportOrders'])->name('export');
-            Route::get('verify-offline-payment/{order_id}/{status}', [OrderController::class, 'verifyOfflinePayment']);
+            Route::get('verify-offline-payment/{order_id}/{status}', [OrderController::class, 'verifyOfflinePayment'])->name('verify-offline-payment');
             Route::post('update-order-delivery-area/{order_id}', [OrderController::class, 'updateOrderDeliveryArea'])->name('update-order-delivery-area');
+            Route::get('switch-payment/{id}', [OrderController::class, 'switchPaymentMethod'])->name('switch-payment');
         });
 
         Route::group(['prefix' => 'order', 'as' => 'order.','middleware'=>['module:order_management']], function () {

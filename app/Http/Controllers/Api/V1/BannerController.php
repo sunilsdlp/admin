@@ -18,9 +18,7 @@ class BannerController extends Controller
      */
     public function getBanners(): JsonResponse
     {
-        $banners = Cache::rememberForever(CACHE_BANNER_TABLE, function () {
-            return $this->banner->active()->latest()->get();
-        });
+        $banners = $this->banner->active()->latest()->get();
         return response()->json($banners, 200);
     }
 }

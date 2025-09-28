@@ -33,11 +33,11 @@ class UpdateController extends Controller
         Helpers::setEnvironmentValue('SOFTWARE_ID', 'MzI3OTE2MzE=');
         Helpers::setEnvironmentValue('BUYER_USERNAME', $request['username']);
         Helpers::setEnvironmentValue('PURCHASE_CODE', $request['purchase_key']);
-        Helpers::setEnvironmentValue('SOFTWARE_VERSION', '7.6');
+        Helpers::setEnvironmentValue('SOFTWARE_VERSION', '7.7');
         Helpers::setEnvironmentValue('APP_NAME', 'grofresh');
         Helpers::setEnvironmentValue('APP_MODE', 'live');
 
-        if ($this->actch()) {
+        if (!$this->actch()) {
             return redirect(base64_decode('aHR0cHM6Ly82YW10ZWNoLmNvbS9zb2Z0d2FyZS1hY3RpdmF0aW9u'));
         }
 

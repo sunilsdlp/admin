@@ -13,6 +13,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class OfflinePaymentMethodController extends Controller
 {
@@ -60,7 +61,10 @@ class OfflinePaymentMethodController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $request->validate([
-            'method_name' => 'required',
+            'method_name' => [
+                'required',
+                Rule::unique('offline_payment_methods', 'method_name'),
+            ],
             'field_name' => 'required|array',
             'field_data' => 'required|array',
             'information_name' => 'required|array',
@@ -128,7 +132,10 @@ class OfflinePaymentMethodController extends Controller
     public function update(Request $request, $id): RedirectResponse
     {
         $request->validate([
-            'method_name' => 'required',
+            'method_name' => [
+                'required',
+                Rule::unique('offline_payment_methods', 'method_name')->ignore($id),
+            ],
             'field_name' => 'required|array',
             'field_data' => 'required|array',
             'information_name' => 'required|array',

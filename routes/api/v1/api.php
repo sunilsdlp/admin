@@ -119,6 +119,9 @@ Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function (
             Route::put('cancel', [OrderController::class, 'cancelOrder'])->withoutMiddleware(['auth:api', 'customer_is_block']);
             Route::post('track', [OrderController::class, 'trackOrder'])->withoutMiddleware(['auth:api', 'customer_is_block']);
             Route::put('payment-method', [OrderController::class, 'updatePaymentMethod'])->withoutMiddleware(['auth:api', 'customer_is_block']);
+            Route::post('store-offline-data', [OrderController::class, 'storeOfflinePaymentData'])->withoutMiddleware(['auth:api', 'customer_is_block']);
+            Route::post('switch-payment-method', [OrderController::class, 'switchPaymentMethod'])->withoutMiddleware(['auth:api', 'customer_is_block']);
+            Route::get('switch-digital-payment-response', [OrderController::class, 'switchDigitalPaymentOrderResponse'])->withoutMiddleware(['auth:api', 'customer_is_block']);
         });
         Route::group(['prefix' => 'message'], function () {
             //customer-admin
@@ -177,10 +180,12 @@ Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function (
             Route::put('update-order-status', [DeliverymanController::class, 'updateOrderStatus']);
             Route::put('update-payment-status', [DeliverymanController::class, 'orderPaymentStatusUpdate']);
             Route::post('order-details', [DeliverymanController::class, 'getOrderDetails']);
-            Route::get('last-location', [DeliverymanController::class, 'getLastLocation']);
             Route::put('update-fcm-token', [DeliverymanController::class, 'updateFcmToken']);
             Route::get('order-model', [DeliverymanController::class, 'orderModel']);
+            Route::get('orders-count', [DeliverymanController::class, 'getOrdersCount']);
         });
+        Route::get('last-location', [DeliverymanController::class, 'getLastLocation']);
+
 
         //delivery-man message
         Route::group(['prefix' => 'message'], function () {

@@ -2,6 +2,9 @@
 
 namespace App\Traits;
 
+
+use Illuminate\Support\Facades\File;
+
 trait SystemAddonTrait
 {
     /**
@@ -96,6 +99,16 @@ trait SystemAddonTrait
      */
     function getDirectories(string $path): array
     {
+
+        try {
+            if (!File::exists('Modules')) {
+                File::makeDirectory('Modules');
+                File::chmod('Modules', 0777);
+            }
+        } catch (\Exception $e) {
+
+        }
+
         $directories = [];
         $items = scandir($path);
         foreach ($items as $item) {

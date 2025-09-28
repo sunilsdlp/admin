@@ -77,7 +77,7 @@ class LoginController extends Controller
         $devicePlatform = Agent::platform();
 
         $recaptcha = Helpers::get_business_settings('recaptcha');
-        if (isset($recaptcha) && $recaptcha['status'] == 1) {
+        if (isset($recaptcha) && $recaptcha['status'] == 1 && !$request?->set_default_captcha) {
             $request->validate([
                 'g-recaptcha-response' => [
                     function ($attribute, $value, $fail) {
@@ -99,7 +99,7 @@ class LoginController extends Controller
         } else {
             if (strtolower($request->default_captcha_value) != strtolower(Session('default_captcha_code'))) {
                 Session::forget('default_captcha_code');
-                return back()->withErrors(\App\CentralLogics\translate('Captcha Failed'));
+                return back()->withErrors(translate('Captcha Failed'));
             }
         }
 

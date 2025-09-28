@@ -14,8 +14,10 @@ class Authenticate extends Middleware
      */
     protected function redirectTo($request)
     {
-        if (! $request->expectsJson()) {
-            return route('authentication-failed');
+        if (!$request->expectsJson()) {
+            $errors = [];
+            $errors[] = ['code' => '401', 'message' => 'Unauthorized.'];
+            abort(response()->json(['errors' => $errors], 401));
         }
     }
 }

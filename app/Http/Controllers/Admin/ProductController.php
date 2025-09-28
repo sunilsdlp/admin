@@ -129,7 +129,7 @@ class ProductController extends Controller
         foreach ($products as $product) {
             $totalSold = 0;
             foreach ($product->order_details as $detail) {
-                if ($detail->order->order_status == 'delivered'){
+                if ($detail?->order?->order_status == 'delivered'){
                     $totalSold += $detail->quantity;
                 }
             }

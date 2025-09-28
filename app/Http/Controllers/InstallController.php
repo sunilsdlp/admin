@@ -178,7 +178,7 @@ class InstallController extends Controller
                     PURCHASE_CODE=' . session('purchase_key') . '
                     BUYER_USERNAME=' . session('username') . '
                     SOFTWARE_ID=MzI3OTE2MzE=
-                    SOFTWARE_VERSION=7.6
+                    SOFTWARE_VERSION=7.7
                     ';
             $file = fopen(base_path('.env'), 'w');
             fwrite($file, $output);

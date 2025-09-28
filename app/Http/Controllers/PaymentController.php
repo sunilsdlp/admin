@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\CentralLogics\Helpers;
 use App\Model\CustomerAddress;
+use App\Model\Order;
 use App\User;
 use Illuminate\Http\Request;
 use App\Library\Payer;
 use App\Library\Payment as PaymentInfo;
 use App\Library\Receiver;
 use App\Traits\Payment;
+use phpDocumentor\Plugin\Core\Descriptor\Validator\ValidationValueObject;
 use function App\CentralLogics\translate;
 
 class PaymentController extends Controller
@@ -80,7 +82,17 @@ class PaymentController extends Controller
             return response()->json(['errors' => ['message' => 'Payment not found']], 403);
         }
 
+        if ($request->has('switch_offline_to_digital')){
+            if (!$request->has('order_id')) {
+                return response()->json(['errors' => ['message' => 'Order id is required']], 403);
+            }
+        }
+
+        $switch_offline_to_digital = $request['switch_offline_to_digital'];
+
         //partial payment validation
+        $customer_wallet_balance = 0;
+
         if ($request['is_partial'] == 1){
             if ($is_guest == 1){
                 return response()->json(['errors' => [['code' => 'payment_method', 'message' => translate('partial order does not applicable for guest user')]]], 403);
@@ -95,7 +107,8 @@ class PaymentController extends Controller
                 return response()->json(['errors' => [['code' => 'payment_method', 'message' => translate('since your wallet balance is less than 1, you can not place partial order')]]], 403);
             }
 
-            $order_amount -= $customer->wallet_balance;
+            $customer_wallet_balance = $customer->wallet_balance;
+            $order_amount -= $customer_wallet_balance;
         }
 
         $additional_data = [
@@ -138,8 +151,6 @@ class PaymentController extends Controller
             return redirect($redirect_link);
         }
 
-
-        //order place
         if ($is_guest == 1) {//guest order
             $address = CustomerAddress::where(['user_id' => $customer_id, 'is_guest' => 1])->first();
             if ($address){
@@ -171,6 +182,55 @@ class PaymentController extends Controller
         }
 
         $payer = new Payer($customer['f_name'] . ' ' . $customer['l_name'] , $customer['email'], $customer['phone'], '');
+
+        if ($switch_offline_to_digital) {
+            $order = Order::find($request['order_id']);
+
+            if (!isset($order)) {
+                return response()->json(['errors' => ['message' => 'Order not found']], 403);
+            }
+
+            if ($request['is_partial'] == 1){
+                $data = [
+                    'wallet_paid_amount' => $customer_wallet_balance,
+                    'digitally_paid_amount' => $order_amount,
+                    'order_id' => $order->id,
+                    'payment_method' => $request['payment_method'],
+                    'is_partial' => $request['is_partial'] ?? 0
+                ];
+            }else{
+                $data = [
+                    'digitally_paid_amount' => $order_amount,
+                    'order_id' => $order->id,
+                    'payment_method' => $request['payment_method'],
+                    'is_partial' => $request['is_partial'] ?? 0
+                ];
+            }
+
+            $additional_data = array_merge($additional_data, $data);
+
+            $payment_info = new PaymentInfo(
+                success_hook: 'switch_offline_to_digital_payment_success',
+                failure_hook: 'switch_offline_to_digital_payment_fail',
+                currency_code: Helpers::currency_code(),
+                payment_method: $request->payment_method,
+                payment_platform: $request->payment_platform,
+                payer_id: session('customer_id'),
+                receiver_id: null,
+                additional_data: $additional_data,
+                payment_amount: $order_amount,
+                external_redirect_link: session('callback'),
+                attribute: 'order',
+                attribute_id: time()
+            );
+
+            $receiver_info = new Receiver('receiver_name','example.png');
+            $redirect_link = Payment::generate_link($payer, $payment_info, $receiver_info);
+            return redirect($redirect_link);
+
+        }
+
+        // normal order place
 
         $payment_info = new PaymentInfo(
             success_hook: 'order_place',

@@ -122,7 +122,7 @@
                                 </td>
                                 <td>
                                     <a href="{{route('admin.product.view',[$product['id']])}}" target="_blank" class="product-list-media">
-                                        <img src="{{$detail->product? $detail->product->identityImageFullPath[0] : asset('public/assets/admin/img/160x160/2.png')}}">
+                                        <img src="{{$detail->product && !empty(json_decode($detail->product['image'],true)) ? $detail->product->identityImageFullPath[0] : asset('public/assets/admin/img/160x160/2.png')}}">
                                         <h6 class="name line--limit-2">
                                             {{$product['name']}}
                                         </h6>

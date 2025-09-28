@@ -19,6 +19,7 @@ use App\Models\OfflinePayment;
 use App\Models\OrderArea;
 use App\Models\OrderImage;
 use App\Models\OrderPartialPayment;
+use App\Models\PaymentRequest;
 use App\Traits\HelperTrait;
 use App\User;
 use Illuminate\Http\JsonResponse;
@@ -195,20 +196,22 @@ class OrderController extends Controller
 
 
         $freeDeliveryAmount = 0;
+        $calculateDeliveryCharge = Helpers::get_delivery_charge(branchId: $request['branch_id'], distance:  $request['distance'], selectedDeliveryArea: $request['selected_delivery_area']);
+
         if ($request['order_type'] == 'self_pickup'){
             $deliveryCharge = 0;
-        } elseif (Helpers::get_business_settings('free_delivery_over_amount_status') == 1 && (Helpers::get_business_settings('free_delivery_over_amount') <= $request['order_amount'])){
+        } elseif (Helpers::get_business_settings('free_delivery_over_amount_status') == 1 && (Helpers::get_business_settings('free_delivery_over_amount') <= $request['order_amount'] - $calculateDeliveryCharge)){
             $deliveryCharge = 0;
-            $freeDeliveryAmount = Helpers::get_delivery_charge(branchId: $request['branch_id'], distance:  $request['distance'], selectedDeliveryArea: $request['selected_delivery_area']);
+            $freeDeliveryAmount = $calculateDeliveryCharge;
         } else{
-            $deliveryCharge = Helpers::get_delivery_charge(branchId: $request['branch_id'], distance:  $request['distance'], selectedDeliveryArea: $request['selected_delivery_area']);
+            $deliveryCharge = $calculateDeliveryCharge;
         }
 
         $coupon = $this->coupon->active()->where(['code' => $request['coupon_code']])->first();
 
         if (isset($coupon)) {
             if ($coupon['coupon_type'] == 'free_delivery') {
-                $freeDeliveryAmount = Helpers::get_delivery_charge(branchId: $request['branch_id'], distance:  $request['distance'], selectedDeliveryArea: $request['selected_delivery_area']);
+                $freeDeliveryAmount = $calculateDeliveryCharge;
                 $couponDiscount = 0;
                 $deliveryCharge = 0;
             } else {
@@ -253,6 +256,7 @@ class OrderController extends Controller
                 'payment_by' => $request['payment_method'] == 'offline_payment' ? $request['payment_by'] : null,
                 'payment_note' => $request['payment_method'] == 'offline_payment' ? $request['payment_note'] : null,
                 'free_delivery_amount' => $freeDeliveryAmount,
+                'bring_change_amount' => $request->payment_method != 'cash_on_delivery' ? 0 : ($request->bring_change_amount != null ? $request->bring_change_amount : 0),
                 'created_at' => now(),
                 'updated_at' => now(),
             ];
@@ -353,13 +357,6 @@ class OrderController extends Controller
                 CustomerLogic::create_wallet_transaction($or['user_id'], $amount, 'order_place', $or['id']);
             }
 
-            if ($request->payment_method == 'offline_payment') {
-                $offlinePayment = new OfflinePayment();
-                $offlinePayment->order_id = $or['id'];
-                $offlinePayment->payment_info = json_encode($request['payment_info']);
-                $offlinePayment->save();
-            }
-
             if ($request['is_partial'] == 1){
                 $totalOrderAmount = $or['order_amount'];
                 $walletAmount = $customer->wallet_balance;
@@ -374,7 +371,7 @@ class OrderController extends Controller
                 $partial->due_amount = $dueAmount;
                 $partial->save();
 
-                if ($request['payment_method'] != 'cash_on_delivery'){
+                if (!in_array($request['payment_method'], ['cash_on_delivery', 'offline_payment'])) {
                     $partial = new OrderPartialPayment;
                     $partial->order_id = $or['id'];
                     $partial->paid_with = $request['payment_method'];
@@ -695,4 +692,226 @@ class OrderController extends Controller
             ],
         ], 401);
     }
+
+    public function storeOfflinePaymentData(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'order_id' => 'required',
+            'is_partial' => 'required|in:0,1',
+            'payment_info' => 'required',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::error_processor($validator)], 403);
+        }
+
+        $order = $this->order->find($request['order_id']);
+
+        if (!isset($order)){
+            return response()->json(['errors' => [['code' => 'order', 'message' => 'Order not found!']]], 404);
+        }
+
+        // Check if the booking_id already exists
+        $existingPayment = OfflinePayment::where('order_id', $request->order_id)->first();
+
+        if($request->is_partial == 1){
+            $user = auth('api')->user();
+            $walletBalance = $user->wallet_balance ?? 0;
+
+            if ($walletBalance <= 0 || $walletBalance >= $order->order_amount) {
+                return response()->json(['errors' => [['code' => 'order', 'message' => 'Invalid partial payment data']]], 403);
+            }
+
+            $paidAmount = $walletBalance;
+            $dueAmount = $order->order_amount - $paidAmount;
+
+            OrderPartialPayment::create([
+                'order_id' => $order->id,
+                'paid_with' => 'wallet_payment',
+                'paid_amount' => $paidAmount,
+                'due_amount' => $dueAmount,
+            ]);
+
+            // Save remaining payment
+            OrderPartialPayment::create([
+                'order_id' => $order->id,
+                'paid_with' => 'offline_payment',
+                'paid_amount' => $dueAmount,
+                'due_amount' => 0,
+            ]);
+
+            CustomerLogic::create_wallet_transaction($user->id, $paidAmount, 'order_place', $order->id);
+
+            $order->update(['payment_status' => 'partially_paid']);
+        }else{
+            $partialData = OrderPartialPayment::where(['order_id' => $order['id']])->first();
+
+            if ($partialData && $partialData->paid_with !== 'offline_payment' && !$existingPayment) {
+                $partial = new OrderPartialPayment;
+                $partial->order_id = $order['id'];
+                $partial->paid_with = 'offline_payment';
+                $partial->paid_amount = $partialData->due_amount;
+                $partial->due_amount = 0;
+                $partial->save();
+            }
+        }
+
+        if (!$existingPayment) {
+            // If no existing record, create a new one
+            $existingPayment = new OfflinePayment();
+            $existingPayment->order_id = $request->order_id;
+
+        }
+
+        $existingPayment->payment_info = json_encode($request['payment_info']);
+        $existingPayment->status = 0;
+        $existingPayment->save();
+
+        $order->update(['payment_method' => 'offline_payment']);
+
+        return response()->json(['message' => 'successfully updated'], 200);
+
+    }
+
+    public function switchPaymentMethod(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'order_id' => 'required',
+            'payment_method' => 'required',
+            'is_partial' => 'required|in:0,1',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::error_processor($validator)], 403);
+        }
+
+        $order = $this->order->find($request['order_id']);
+
+        if (!$order) {
+            return response()->json(['errors' => [['code' => 'order', 'message' => 'Order not found!']]], 404);
+        }
+
+        $user = auth('api')->user();
+
+        if (!$user && $request->payment_method == 'wallet_payment') {
+            return response()->json(['errors' => [['code' => 'auth', 'message' => 'Guest users cannot use wallet payment']]], 403);
+        }
+
+        $walletBalance = $user->wallet_balance ?? 0;
+        $orderAmount = $order->order_amount;
+
+        if ($request->is_partial == 1) {
+            if (!$user) {
+                return response()->json(['errors' => [['code' => 'auth', 'message' => 'Guest users cannot use partial wallet payment']]], 403);
+            }
+
+            if ($walletBalance <= 0 || $walletBalance >= $orderAmount) {
+                return response()->json(['errors' => [['code' => 'wallet', 'message' => 'Invalid partial payment data']]], 403);
+            }
+
+            $paidAmount = $walletBalance;
+            $dueAmount = $orderAmount - $paidAmount;
+
+            $order->partial_payment()->delete();
+
+            OrderPartialPayment::create([
+                'order_id' => $order->id,
+                'paid_with' => 'wallet_payment',
+                'paid_amount' => $paidAmount,
+                'due_amount' => $dueAmount,
+            ]);
+
+            OrderPartialPayment::create([
+                'order_id' => $order->id,
+                'paid_with' => $request['payment_method'],
+                'paid_amount' => $dueAmount,
+                'due_amount' => 0,
+            ]);
+
+            CustomerLogic::create_wallet_transaction($user->id, $paidAmount, 'order_place', $order->id);
+
+            $order->update([
+                'payment_method' => $request['payment_method'],
+                'payment_status' => 'partially_paid',
+                'bring_change_amount' => $request['bring_change_amount'] ?? 0,
+            ]);
+        } else {
+
+            if ($request->payment_method == 'wallet_payment') {
+                if ($walletBalance < $orderAmount) {
+                    return response()->json(['errors' => [['code' => 'wallet', 'message' => 'Insufficient wallet balance']]], 403);
+                }
+
+                CustomerLogic::create_wallet_transaction($user->id, $orderAmount, 'order_place', $order->id);
+
+                $order->update([
+                    'payment_method' => 'wallet_payment',
+                    'payment_status' => 'paid',
+                ]);
+            } elseif ($request->payment_method == 'cash_on_delivery') {
+
+                if ($order->partial_payment->isNotEmpty()) {
+
+                    $order->update([
+                        'payment_method' => 'cash_on_delivery',
+                        'payment_status' => 'partially_paid',
+                        'bring_change_amount' => $request['bring_change_amount'] ?? 0,
+                    ]);
+
+                    // Update rows where `paid_with` is not 'wallet_payment'
+                    $order->partial_payment()
+                        ->where('paid_with', '!=', 'wallet_payment')
+                        ->delete();
+                }else{
+
+                    $order->update([
+                        'payment_method' => 'cash_on_delivery',
+                        'payment_status' => 'unpaid',
+                        'bring_change_amount' => $request['bring_change_amount'] ?? 0,
+                    ]);
+                }
+            }
+        }
+
+        return response()->json(['message' => 'Payment method successfully updated'], 200);
+    }
+
+
+    /**
+     * @param Request $request
+     * @return JsonResponse
+     */
+    public function switchDigitalPaymentOrderResponse(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'transaction_id' => 'required',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::error_processor($validator)], 403);
+        }
+
+        $payment_info = PaymentRequest::where('transaction_id', $request->transaction_id)->first();
+
+        if (!$payment_info) {
+            return response()->json([
+                'errors' => [['code' => 'payment-info', 'message' => 'Payment info not found!']]
+            ], 404);
+        }
+
+        $additional_info = json_decode($payment_info->additional_data);
+
+        if (!is_object($additional_info) || !isset($additional_info->order_id)) {
+            return response()->json([
+                'errors' => [['code' => 'order_id', 'message' => 'Order ID not found in payment info!']]
+            ], 404);
+        }
+
+        $order_id = $additional_info->order_id;
+
+        return response()->json(['order_id' => $order_id], 200);
+
+    }
+
+
 }

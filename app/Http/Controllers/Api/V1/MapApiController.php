@@ -20,11 +20,26 @@ class MapApiController extends Controller
         $validator = Validator::make($request->all(), [
             'search_text' => 'required',
         ]);
+
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
-        $mapApiKey = Helpers::get_business_settings('map_api_server_key');
-        $response = Http::get('https://maps.googleapis.com/maps/api/place/autocomplete/json?input=' . $request['search_text'] . '&key=' . $mapApiKey);
+
+        $apiKey = Helpers::get_business_settings('map_api_server_key');
+
+        $url = 'https://places.googleapis.com/v1/places:autocomplete';
+        $data = [
+            'input' => $request->input('search_text'),
+        ];
+
+        $headers = [
+            'Content-Type' => 'application/json',
+            'X-Goog-Api-Key' => $apiKey,
+            'X-Goog-FieldMask' => '*'
+        ];
+
+        $response = Http::withHeaders($headers)->post($url, $data);
+
         return $response->json();
     }
 
@@ -40,11 +55,51 @@ class MapApiController extends Controller
             'destination_lat' => 'required',
             'destination_lng' => 'required',
         ]);
+
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
-        $mapApiKey = Helpers::get_business_settings('map_api_server_key');
-        $response = Http::get('https://maps.googleapis.com/maps/api/distancematrix/json?origins=' . $request['origin_lat'] . ',' . $request['origin_lng'] . '&destinations=' . $request['destination_lat'] . ',' . $request['destination_lng'] . '&key=' . $mapApiKey);
+
+        $apiKey = Helpers::get_business_settings('map_api_server_key');
+        $url = 'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix';
+
+        $origin = [
+            "waypoint" => [
+                "location" => [
+                    "latLng" => [
+                        "latitude" =>  $request['origin_lat'],
+                        "longitude" => $request['origin_lng']
+                    ]
+                ]
+            ]
+        ];
+
+        $destination = [
+            "waypoint" => [
+                "location" => [
+                    "latLng" => [
+                        "latitude" => $request['destination_lat'],
+                        "longitude" => $request['destination_lng']
+                    ]
+                ]
+            ]
+        ];
+
+        $data = [
+            "origins" => $origin,
+            "destinations" => $destination,
+            "travelMode" => "DRIVE",
+            "routingPreference" => "TRAFFIC_AWARE"
+        ];
+
+        $headers = [
+            'Content-Type' => 'application/json',
+            'X-Goog-Api-Key' => $apiKey,
+            'X-Goog-FieldMask' => '*'
+        ];
+
+        $response = Http::withHeaders($headers)->post($url, $data);
+
         return $response->json();
     }
 
@@ -57,11 +112,22 @@ class MapApiController extends Controller
         $validator = Validator::make($request->all(), [
             'placeid' => 'required',
         ]);
+
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
-        $mapApiKey = Helpers::get_business_settings('map_api_server_key');
-        $response = Http::get('https://maps.googleapis.com/maps/api/place/details/json?placeid=' . $request['placeid'] . '&key=' . $mapApiKey);
+
+        $apiKey = Helpers::get_business_settings('map_api_server_key');
+        $url = 'https://places.googleapis.com/v1/places/'.  $request['placeid'];
+
+        $headers = [
+            'Content-Type' => 'application/json',
+            'X-Goog-Api-Key' => $apiKey,
+            'X-Goog-FieldMask' => '*'
+        ];
+
+        $response = Http::withHeaders($headers)->get($url);
+
         return $response->json();
     }
 
@@ -75,11 +141,15 @@ class MapApiController extends Controller
             'lat' => 'required',
             'lng' => 'required',
         ]);
+
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
-        $mapApiKey = Helpers::get_business_settings('map_api_server_key');
-        $response = Http::get('https://maps.googleapis.com/maps/api/geocode/json?latlng=' . $request->lat . ',' . $request->lng . '&key=' . $mapApiKey);
+
+        $apiKey = Helpers::get_business_settings('map_api_server_key');
+
+        $response = Http::get('https://maps.googleapis.com/maps/api/geocode/json?latlng=' . $request->lat . ',' . $request->lng . '&key=' . $apiKey);
+
         return $response->json();
     }
 }

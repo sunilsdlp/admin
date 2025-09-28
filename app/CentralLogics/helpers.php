@@ -98,11 +98,11 @@ class Helpers
 
                 if (count($item['translations'])) {
                     foreach ($item['translations'] as $translation) {
-                        if ($translation->key == 'name') {
-                            $item['name'] = $translation->value;
+                        if ($translation['key'] == 'name') {
+                            $item['name'] = $translation['value'];
                         }
-                        if ($translation->key == 'description') {
-                            $item['description'] = $translation->value;
+                        if ($translation['key'] == 'description') {
+                            $item['description'] = $translation['value'];
                         }
                     }
                 }
@@ -136,11 +136,11 @@ class Helpers
 
             if (count($data['translations']) > 0) {
                 foreach ($data['translations'] as $translation) {
-                    if ($translation->key == 'name') {
-                        $data['name'] = $translation->value;
+                    if ($translation['key'] == 'name') {
+                        $data['name'] = $translation['value'];
                     }
-                    if ($translation->key == 'description') {
-                        $data['description'] = $translation->value;
+                    if ($translation['key'] == 'description') {
+                        $data['description'] = $translation['value'];
                     }
                 }
             }
@@ -276,7 +276,7 @@ class Helpers
         }
     }
 
-    public static function getAccessToken($key):String
+    public static function getAccessToken($key)
     {
         $jwtToken = [
             'iss' => $key['client_email'],
@@ -299,17 +299,20 @@ class Helpers
     }
 
 
-    public static function send_push_notif_to_device($fcm_token, $data)
+    public static function send_push_notif_to_device($fcm_token, $data, $senderType = null, $name = null, $profile_image = null)
     {
         $postData = [
             'message' => [
                 "token" => $fcm_token,
                 "data" => [
-                    "title" => (string)$data['title'],
-                    "body" => (string)$data['description'],
-                    "image" => (string)$data['image'],
-                    "order_id" => (string)$data['order_id'],
-                    "type" => (string)$data['type'],
+                    "title" => (string) $data['title'],
+                    "body" => (string) $data['description'],
+                    "image" => (string) $data['image'],
+                    "order_id" => (string) $data['order_id'],
+                    "type" => (string) $data['type'],
+                    "sender_type" => (string) $senderType,
+                    "name" => (string) $name,
+                    "profile_image" => (string) $profile_image,
                 ],
                 "notification" => [
                     'title' => (string)$data['title'],

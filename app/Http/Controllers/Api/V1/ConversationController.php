@@ -153,6 +153,9 @@ class ConversationController extends Controller
         $senderId = null;
         $order = $this->order->with('delivery_man')->with('customer')->find($request->order_id);
 
+        $name = null;
+        $profileImage = null;
+
         if($sender_type == 'deliveryman') {
             $validator = Validator::make($request->all(), [
                 'token' => 'required'
@@ -168,6 +171,9 @@ class ConversationController extends Controller
             }
 
             $senderId = $order->delivery_man->id;
+
+            $name = $deliveryman?->f_name . ' '. $deliveryman?->l_name;
+            $profileImage = $deliveryman?->image;
         }
         elseif($sender_type == 'customer') {
             $senderId = $order->customer->id;
@@ -207,7 +213,7 @@ class ConversationController extends Controller
                 $message->save();
             });
         }
-
+        $receiver_fcm_token = null;
         if($sender_type == 'customer') {
             $receiver_fcm_token = $order->delivery_man->fcm_token ?? null;
 
@@ -222,7 +228,7 @@ class ConversationController extends Controller
             'type' => 'message'
         ];
         try {
-            Helpers::send_push_notif_to_device($receiver_fcm_token, $data);
+            Helpers::send_push_notif_to_device(fcm_token: $receiver_fcm_token, data: $data, senderType: $sender_type, name: $name, profile_image: $profileImage);
         } catch (\Exception $exception) {
             return response()->json(['message' => 'Push notification send failed'], 200);
         }

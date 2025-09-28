@@ -13,6 +13,7 @@ use App\Model\Order;
 use App\Model\OrderDetail;
 use App\Model\Product;
 use App\Models\DeliveryChargeByArea;
+use App\Models\OrderChangeAmount;
 use App\Traits\HelperTrait;
 use App\User;
 use Box\Spout\Common\Exception\InvalidArgumentException;
@@ -121,15 +122,18 @@ class POSController extends Controller
                     $price = json_decode($product->variations)[$i]->price;
                     $discount = self::discountCalculation($product, $price);
                     $price = $price - $discount;
+                    $stock = json_decode($product->variations)[$i]->stock;
                 }
             }
         } else {
             $price = $product->price;
             $discount = self::discountCalculation($product, $price);
             $price = $price - $discount;
+            $stock = $product->total_stock;
         }
 
-        return array('price' => Helpers::set_symbol(($price * $request->quantity)));
+        return array('price' => Helpers::set_symbol(($price * $request->quantity)), 'stock' => $stock);
+
     }
 
     /**
@@ -260,12 +264,7 @@ class POSController extends Controller
         $str = '';
         $variations = [];
         $price = 0;
-
-        if ($product['total_stock'] < $request['quantity']){
-            return response()->json([
-                'data' => 0
-            ]);
-        }
+        $stock = 0;
 
         foreach (json_decode($product->choice_options) as $key => $choice) {
             $data[$choice->name] = $request[$choice->name];
@@ -276,6 +275,32 @@ class POSController extends Controller
                 $str .= str_replace(' ', '', $request[$choice->name]);
             }
         }
+
+        if ($str != null) {
+            $count = count(json_decode($product->variations));
+            for ($i = 0; $i < $count; $i++) {
+                if (json_decode($product->variations)[$i]->type == $str) {
+                    $price = json_decode($product->variations)[$i]->price;
+                    $stock = json_decode($product->variations)[$i]->stock;
+
+                    if ($stock < $request['quantity']){
+                        return response()->json([
+                            'data' => 0
+                        ]);
+                    }
+                }
+            }
+        } else {
+            $price = $product->price;
+            $stock = $product->total_stock;
+
+            if ($stock < $request['quantity']){
+                return response()->json([
+                    'data' => 0
+                ]);
+            }
+        }
+
         $data['variations'] = $variations;
         $data['variant'] = $str;
         if ($request->session()->has('cart')) {
@@ -290,16 +315,6 @@ class POSController extends Controller
 
             }
         }
-        if ($str != null) {
-            $count = count(json_decode($product->variations));
-            for ($i = 0; $i < $count; $i++) {
-                if (json_decode($product->variations)[$i]->type == $str) {
-                    $price = json_decode($product->variations)[$i]->price;
-                }
-            }
-        } else {
-            $price = $product->price;
-        }
 
         $taxOnProduct = Helpers::tax_calculate($product, $price);
 
@@ -311,6 +326,7 @@ class POSController extends Controller
         $data['discount'] = $discount;
         $data['image'] = $product->image;
         $data['weight'] = $product->weight;
+        $data['total_stock'] = $stock;
 
         if ($request->session()->has('cart')) {
             $cart = $request->session()->get('cart', collect([]));
@@ -624,6 +640,14 @@ class POSController extends Controller
 
             $this->orderDetail->insert($orderDetails);
 
+            if ($request->type == 'cash' || $request->type == 'card'){
+                $orderChangeAmount = new OrderChangeAmount();
+                $orderChangeAmount->order_id = $order->id;
+                $orderChangeAmount->order_amount = $order->order_amount;
+                $orderChangeAmount->paid_amount = $request->paid_amount;
+                $orderChangeAmount->save();
+            }
+
             if (session()->has('customer_id')){
                 $emailServices = Helpers::get_business_settings('mail_config');
                 $customer = $this->user->find($order->user_id);
@@ -823,12 +847,10 @@ class POSController extends Controller
         $destinationLng = $request['longitude'];
 
         if ($request->has('latitude') && $request->has('longitude')) {
-            $mapApiKey = Helpers::get_business_settings('map_api_server_key');
-            $response = Http::get('https://maps.googleapis.com/maps/api/distancematrix/json?origins=' . $originLat . ',' . $originLng . '&destinations=' . $destinationLat . ',' . $destinationLng . '&key=' . $mapApiKey);
+            $data = $this->getDistance($originLat, $originLng, $destinationLat, $destinationLng);
 
-            $data = json_decode($response, true);
-            $distanceValue = $data['rows'][0]['elements'][0]['distance']['value'];
-            $distance = $distanceValue/1000;
+            $distance_value = $data[0]['distanceMeters'];
+            $distance = $distance_value/1000;
         }
 
         if ($request['selected_area_id']){
@@ -858,22 +880,49 @@ class POSController extends Controller
         ]);
     }
 
-    /**
-     * @param Request $request
-     * @return mixed
-     */
-    public function getDistance(Request $request): mixed
+    private function getDistance($origin_lat, $origin_lng, $destination_lat, $destination_lng)
     {
-        $request->validate([
-            'origin_lat' => 'required',
-            'origin_lng' => 'required',
-            'destination_lat' => 'required',
-            'destination_lng' => 'required',
-        ]);
+        $apiKey = Helpers::get_business_settings('map_api_server_key');
+        $url = 'https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix';
 
-        $mapApiKey = Helpers::get_business_settings('map_api_server_key');
-        $response = Http::get('https://maps.googleapis.com/maps/api/distancematrix/json?origins=' . $request['origin_lat'] . ',' . $request['origin_lng'] . '&destinations=' . $request['destination_lat'] . ',' . $request['destination_lng'] . '&key=' . $mapApiKey);
+        $origin = [
+            "waypoint" => [
+                "location" => [
+                    "latLng" => [
+                        "latitude" =>  $origin_lat,
+                        "longitude" => $origin_lng
+                    ]
+                ]
+            ]
+        ];
 
+        $destination = [
+            "waypoint" => [
+                "location" => [
+                    "latLng" => [
+                        "latitude" => $destination_lat,
+                        "longitude" => $destination_lng
+                    ]
+                ]
+            ]
+        ];
+
+        $data = [
+            "origins" => $origin,
+            "destinations" => $destination,
+            "travelMode" => "DRIVE",
+            "routingPreference" => "TRAFFIC_AWARE"
+        ];
+
+        // API Headers
+        $headers = [
+            'Content-Type' => 'application/json',
+            'X-Goog-Api-Key' => $apiKey,
+            'X-Goog-FieldMask' => '*'
+        ];
+
+        // Send POST request
+        $response = Http::withHeaders($headers)->post($url, $data);
         return $response->json();
     }
 

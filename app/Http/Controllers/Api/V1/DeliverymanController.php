@@ -87,11 +87,12 @@ class DeliverymanController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'token' => 'required',
-            'order_id' => 'required',
         ]);
+
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
+
         $deliveryman = $this->deliveryman->where(['auth_token' => $request['token']])->first();
         if (!isset($deliveryman)) {
             return response()->json([
@@ -100,16 +101,26 @@ class DeliverymanController extends Controller
                 ]
             ], 401);
         }
-        DB::table('delivery_histories')->insert([
-            'order_id' => $request['order_id'],
-            'deliveryman_id' => $deliveryman['id'],
-            'longitude' => $request['longitude'],
-            'latitude' => $request['latitude'],
-            'time' => now(),
-            'location' => $request['location'],
-            'created_at' => now(),
-            'updated_at' => now()
-        ]);
+
+        $outForDeliveryOrders = $this->order->where(['order_status' => 'out_for_delivery', 'delivery_man_id' => $deliveryman->id])->pluck('id');
+
+        foreach ($outForDeliveryOrders as $orderId) {
+            $this->deliveryHistory->updateOrInsert(
+                [
+                    'order_id' => $orderId, // Ensure order_id is set properly
+                    'deliveryman_id' => $deliveryman->id,
+                ],
+                [
+                    'longitude' => $request['longitude'],
+                    'latitude' => $request['latitude'],
+                    'time' => now(),
+                    'location' => $request['location'],
+                    'created_at' => now(),
+                    'updated_at' => now()
+                ]
+            );
+        }
+
         return response()->json(['message' => 'location recorded'], 200);
     }
 
@@ -123,10 +134,13 @@ class DeliverymanController extends Controller
             'token' => 'required',
             'order_id' => 'required'
         ]);
+
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
+
         $deliveryman = $this->deliveryman->where(['auth_token' => $request['token']])->first();
+
         if (!isset($deliveryman)) {
             return response()->json([
                 'errors' => [
@@ -136,6 +150,7 @@ class DeliverymanController extends Controller
         }
 
         $history = $this->deliveryHistory->where(['order_id' => $request['order_id'], 'deliveryman_id' => $deliveryman['id']])->get();
+
         return response()->json($history, 200);
     }
 
@@ -240,9 +255,11 @@ class DeliverymanController extends Controller
         $validator = Validator::make($request->all(), [
             'token' => 'required'
         ]);
+
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
+
         $deliveryman = $this->deliveryman->where(['auth_token' => $request['token']])->first();
         if (!isset($deliveryman)) {
             return response()->json([
@@ -251,8 +268,10 @@ class DeliverymanController extends Controller
                 ]
             ], 401);
         }
+
         $order = $this->order->with(['details'])->where(['delivery_man_id' => $deliveryman['id'], 'id' => $request['order_id']])->first();
         $details = $order->details;
+
         foreach ($details as $detail) {
             $detail['add_on_ids'] = json_decode($detail['add_on_ids']);
             $detail['add_on_qtys'] = json_decode($detail['add_on_qtys']);
@@ -266,11 +285,6 @@ class DeliverymanController extends Controller
             }
             $detail['variation'] = $variation;
 
-//            $detail['formatted_variation'] = $variation[0] ?? null;
-//            if (isset($variation[0]) && $variation[0]->type == null){
-//                $detail['formatted_variation'] = null;
-//            }
-
             if (is_null($variation)) {
                 $detail['formatted_variation'] = null;
             } elseif (is_array($variation) && isset($variation[0])) {
@@ -283,7 +297,6 @@ class DeliverymanController extends Controller
             } else {
                 $detail['formatted_variation'] = null;
             }
-
 
             $detail['product_details'] = Helpers::product_data_formatting(json_decode($detail['product_details'], true));
         }
@@ -321,13 +334,19 @@ class DeliverymanController extends Controller
     public function getLastLocation(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
+            'deliveryman_id' => 'required',
             'order_id' => 'required'
         ]);
+
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
 
-        $lastData = $this->deliveryHistory->where(['order_id' => $request['order_id']])->latest()->first();
+        $lastData = $this->deliveryHistory
+            ->where(['deliveryman_id' => $request['deliveryman_id'], 'order_id' => $request['order_id']])
+            ->latest()
+            ->first();
+
         return response()->json($lastData, 200);
     }
 
@@ -428,5 +447,31 @@ class DeliverymanController extends Controller
             ->first();
 
         return response()->json($order, 200);
+    }
+
+    /**
+     * @param Request $request
+     * @return JsonResponse
+     */
+    public function getOrdersCount(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'token' => 'required',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::error_processor($validator)], 403);
+        }
+
+        $deliveryman = $this->deliveryman->where('auth_token', $request['token'])->first();
+
+        if (!$deliveryman) {
+            return response()->json(['errors' => [['code' => 'delivery-man', 'message' => translate('Invalid token!')]]], 401);
+        }
+
+        $orders['out_for_delivery'] = $this->order->where(['delivery_man_id' => $deliveryman->id, 'order_status' => 'out_for_delivery'])->count();
+
+        return response()->json($orders, 200);
+
     }
 }

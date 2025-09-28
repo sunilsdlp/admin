@@ -40,6 +40,7 @@
                         $productWeight += $cartItem['weight'] * $cartItem['quantity'];
 
                         ?>
+
                         <tr>
                             <td>
                                 <div class="media align-items-center">
@@ -60,7 +61,7 @@
                             </td>
                             <td class="align-items-center text-center">
                                 <input type="number" data-key="{{$key}}" id="{{ $cartItem['id'] }}" class="amount--input form-control text-center"
-                                    value="{{$cartItem['quantity']}}" min="1" max="{{ $product['total_stock'] }}" onkeyup="updateQuantity(event)">
+                                    value="{{$cartItem['quantity']}}" min="1" max="{{ $cartItem['total_stock'] }}" onkeyup="updateQuantity(event)">
                             </td>
                             <td class="text-center px-0 py-1">
                                 <div class="btn text-left">
@@ -147,34 +148,50 @@ if (session()->get('order_type') == 'home_delivery'){
         <dt class="col-12">
             <hr class="mt-0">
         </dt>
+        @php($totalOrderAmount = $total+$updatedTotalTax+$deliveryCharge+$productWeightCharge)
         <dt class="col-sm-6">{{translate('total')}} :</dt>
-        <dd class="col-sm-6 text-right h4 b">{{ Helpers::set_symbol(round($total+$updatedTotalTax+$deliveryCharge+$productWeightCharge, 2)) }}</dd>
+        <dd class="col-sm-6 text-right h4 b">{{ Helpers::set_symbol(round($totalOrderAmount, 2)) }}</dd>
     </dl>
     <div>
         <form action="{{route('admin.pos.order')}}" id='order_place' method="post">
             @csrf
             <div class="pos--payment-options mt-3 mb-3">
                 <h5 class="mb-3">{{ translate('Payment Method') }}</h5>
-                <ul>
+                <ul class="mb-4">
                     <li style="display: {{ !session()->has('order_type') || session('order_type') == 'take_away' ?  'block' : 'none' }}">
                         <label>
-                            <input type="radio" name="type" value="cash" hidden="" {{ !session()->has('order_type') || session('order_type') == 'take_away' ? 'checked' : '' }}>
+                            <input type="radio" class="paid-by" name="type" value="cash" hidden="" {{ !session()->has('order_type') || session('order_type') == 'take_away' ? 'checked' : '' }}>
                             <span>{{translate('cash')}}</span>
                         </label>
                     </li>
                     <li style="display: {{ !session()->has('order_type') || session('order_type') == 'take_away' ?  'block' : 'none' }}">
                         <label>
-                            <input type="radio" name="type" value="card" hidden="">
+                            <input type="radio" class="paid-by" name="type" value="card" hidden="">
                             <span>{{translate('card')}}</span>
                         </label>
                     </li>
                     <li style="display: {{ session('order_type') == 'home_delivery' ?  'block' : 'none' }}">
                         <label>
-                            <input type="radio" name="type" value="cash_on_delivery" hidden="" {{ session('order_type') == 'home_delivery' ? 'checked' : '' }}>
+                            <input type="radio" class="paid-by" name="type" value="cash_on_delivery" hidden="" {{ session('order_type') == 'home_delivery' ? 'checked' : '' }}>
                             <span>{{translate('cash_on_delivery')}}</span>
                         </label>
                     </li>
                 </ul>
+            </div>
+
+            <div class="collect-cash-section" style="display: {{ session('order_type') != 'home_delivery' ?  'block' : 'none' }}">
+                <div class="form-group mb-2 d-flex align-items-center justify-content-between gap-2">
+                    <label class="w-50 mb-0">{{ translate('Paid Amount') }} :</label>
+                    <input type="number" class="form-control w-50 text-right" name="paid_amount" step="0.01"
+                           id="paid-amount" min="0" value="{{ round($totalOrderAmount, 2) }}"
+                           onkeyup="calculateAmountDifference()"
+                           required>
+                    <input type="hidden" class="hidden-paid-amount" value="{{ round($totalOrderAmount, 2) }}">
+                </div>
+                <div class="form-group d-flex align-items-center justify-content-between gap-2">
+                    <label class="due-or-change-amount w-50 mb-0">{{ translate('Change Amount') }} :</label>
+                    <input type="number" class="form-control text-right w-50 border-0 shadow-none" id="amount-difference" value="0" step="0.01" readonly required>
+                </div>
             </div>
 
             <div class="row button--bottom-fixed g-1 bg-white ">
@@ -183,9 +200,12 @@ if (session()->get('order_type') == 'home_delivery'){
                             class="fa fa-times-circle "></i> {{translate('Cancel Order')}} </a>
                 </div>
                 <div class="col-sm-6">
-                    <button type="submit" class="btn  btn--primary btn-sm btn-block"><i class="fa fa-shopping-bag"></i>
-                        {{translate('Place Order')}}
-                    </button>
+                    <span id="place-order-tooltip-wrapper">
+                        <button type="submit"
+                                class="btn btn--primary btn-sm btn-block order-place-btn">
+                            {{ translate('Place Order') }}
+                        </button>
+                    </span>
                 </div>
             </div>
         </form>
@@ -288,8 +308,72 @@ if (session()->get('order_type') == 'home_delivery'){
 
 <script>
     "use strict";
+
+        // Initialize on page load
+        $(document).ready(function() {
+            calculateAmountDifference();
+        });
+
         $('.cancel-order-button').on('click', function(event) {
             event.preventDefault();
             emptyCart();
+        });
+
+        function calculateAmountDifference() {
+            let paidAmount = parseFloat($('#paid-amount').val());
+
+            if (isNaN(paidAmount) || paidAmount < 0) {
+                paidAmount = 0;
+                $('#paid-amount').val('0');
+            }
+
+            let orderAmount = {{ $totalOrderAmount }};
+            let difference = paidAmount - orderAmount;
+
+            let label = $('.due-or-change-amount');
+            let differenceInput = $('#amount-difference');
+            let placeOrderButton = $('.order-place-btn');
+            let tooltipWrapper = $('#place-order-tooltip-wrapper');
+
+            if (paidAmount >= orderAmount) {
+                label.text('Change Amount :');
+                differenceInput.val(difference.toFixed(2));
+                placeOrderButton.prop('disabled', false);
+
+                // Remove tooltip
+                tooltipWrapper.removeAttr('data-original-title')
+                    .removeAttr('title')
+                    .tooltip('dispose');
+
+            } else {
+                label.text('Due Amount :');
+                differenceInput.val(difference.toFixed(2));
+                placeOrderButton.prop('disabled', true);
+
+                // Set tooltip
+                tooltipWrapper.attr('title', 'Paid amount must be equal or greater than total amount')
+                    .tooltip('dispose')
+                    .tooltip();
+            }
+        }
+
+        // Update paid-by radio button handler
+        $('.paid-by').change(function() {
+            var selectedPaymentOption = $(this).val();
+
+            var totalOrderAmount = $('.hidden-paid-amount').val();
+
+            // Toggle readonly attribute for paid amount input
+            if (selectedPaymentOption == 'card') {
+                $('#paid-amount').attr('readonly', true);
+                $('#paid-amount').addClass('bg-F5F5F5');
+                // Reset paid amount to order amount
+                $('#paid-amount').val(totalOrderAmount);
+
+                calculateAmountDifference();
+            } else {
+                $('#paid-amount').removeAttr('readonly');
+                $('#paid-amount').removeClass('bg-F5F5F5');
+            }
         });
 </script>

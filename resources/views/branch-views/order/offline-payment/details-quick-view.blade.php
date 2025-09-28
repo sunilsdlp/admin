@@ -6,7 +6,7 @@
         <div class="text-center">
             <div class="modal-header justify-content-center">
                 <h4 class="modal-title pb-2">{{translate('Payment_Verification')}}</h4>
-                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
+                <button type="button" class="close icon-dark" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
             </div>
             <div class="card">
                 <div class="modal-body mx-2">
@@ -44,13 +44,6 @@
                     </div>
                 </div>
             </div>
-            <div class="btn--container justify-content-end my-2 mx-3">
-                @if($order->offline_payment?->status == 0)
-                    <a type="reset" class="btn btn--reset update-verification-status" data-id="{{ $order['id'] }}" data-status="2">{{ translate('Payment_Did_Not_Received') }}</a>
-                @endif
-                <a type="submit" class="btn btn--primary update-verification-status" data-id="{{ $order['id'] }}" data-status="1">{{ translate('Yes') }}, {{ translate('Payment_Received') }}</a>
-            </div>
-
         </div>
 
     </div>

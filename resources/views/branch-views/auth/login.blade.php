@@ -97,6 +97,21 @@
                     @php($recaptcha = Helpers::get_business_settings('recaptcha'))
                     @if(isset($recaptcha) && $recaptcha['status'] == 1)
                         <input type="hidden" name="g-recaptcha-response" id="g-recaptcha-response">
+
+                        <input type="hidden" name="set_default_captcha" id="set_default_captcha_value" value="0" >
+
+                        <div class="row pt-2 pb-2 align-items-center d-none" id="reload-captcha">
+                            <div class="col-6 pr-0">
+                                <input type="text" class="form-control form-control-lg" name="default_captcha_value" value=""
+                                       placeholder="{{translate('Enter captcha value')}}" autocomplete="off">
+                            </div>
+                            <div class="col-6 input-icons bg-white rounded">
+                                <div class="d-flex align-items-center refresh-recaptcha">
+                                    <img src="{{ URL('/branch/auth/code/captcha/1') }}" class="rounded" id="default_recaptcha_id">
+                                    <i class="tio-refresh icon"></i>
+                                </div>
+                            </div>
+                        </div>
                     @else
                         <div class="row pt-2 pb-2 align-items-center">
                             <div class="col-6 pr-0">
@@ -112,7 +127,7 @@
                         </div>
                     @endif
 
-                    <button type="submit" class="btn btn-block btn--primary">{{translate('login')}}</button>
+                    <button type="submit" class="btn btn-block btn--primary" id="signInBtn">{{translate('login')}}</button>
                 </form>
 
                 @if(env('APP_MODE')=='demo')
@@ -171,6 +186,12 @@
     <script>
         "use strict";
         $('#signInBtn').click(function (e) {
+
+            if( $('#set_default_captcha_value').val() == 1){
+                $('#form-id').submit();
+                return true;
+            }
+
             e.preventDefault();
 
             if (typeof grecaptcha === 'undefined') {
@@ -192,12 +213,16 @@
                 } else if (message.includes('not loaded in api.js')) {
                     errorMessage = 'reCAPTCHA API could not be loaded. Please check the recaptcha API configuration.';
                 }
+
+                $('#reload-captcha').removeClass('d-none');
+                $('#set_default_captcha_value').val('1');
+
                 toastr.error(errorMessage)
                 return true;
             };
         });
     </script>
-@else
+@endif
     <script type="text/javascript">
         $('.refresh-recaptcha').on('click', function() {
             re_captcha();
@@ -209,7 +234,7 @@
             document.getElementById('default_recaptcha_id').src = $url;
         }
     </script>
-@endif
+
 
 @if(env('APP_MODE')=='demo')
     <script>

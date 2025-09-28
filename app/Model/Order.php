@@ -5,6 +5,7 @@ namespace App\Model;
 use App\Models\GuestUser;
 use App\Models\OfflinePayment;
 use App\Models\OrderArea;
+use App\Models\OrderChangeAmount;
 use App\Models\OrderImage;
 use App\Models\OrderPartialPayment;
 use App\User;
@@ -28,6 +29,13 @@ class Order extends Model
         'delivery_address'       => 'array',
         'delivery_date'          => 'date',
         'free_delivery_amount'   => 'float',
+        'bring_change_amount'   => 'float',
+    ];
+
+    protected $fillable = [
+        'payment_method',
+        'payment_status',
+        'bring_change_amount',
     ];
 
     public function details(): \Illuminate\Database\Eloquent\Relations\HasMany
@@ -102,6 +110,11 @@ class Order extends Model
     public function order_area()
     {
         return $this->hasOne(OrderArea::class, 'order_id');
+    }
+
+    public function order_change_amount()
+    {
+        return $this->hasOne(OrderChangeAmount::class, 'order_id');
     }
 
 }

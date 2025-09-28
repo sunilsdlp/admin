@@ -281,7 +281,17 @@
                                 <td>
                                     <div class="mw-90">
                                         <div>
-                                            {{ Helpers::set_symbol($order['order_amount']) }}
+                                                <?php
+                                                $orderAmount = $order['order_amount']; // default value
+
+                                                if (isset($order->details) && is_array($order->details) && count($order->details) > 0) {
+                                                    $vatStatus = $order->details[0]->vat_status ?? '';
+                                                    if ($vatStatus === 'included') {
+                                                        $orderAmount = $order['order_amount'] - $order['total_tax_amount'];
+                                                    }
+                                                }
+                                                ?>
+                                            {{ Helpers::set_symbol($orderAmount) }}
                                         </div>
                                         @if($order->payment_status=='paid')
                                             <span class="text-success">
